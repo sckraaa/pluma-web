@@ -173,7 +173,7 @@ To try the development build by hand, start the stand with the development key a
 ## Updating the upstream
 
 1. Change `upstream.env` (commit, version, layer, toolchain). The layer must be one the server speaks.
-2. Run `ci/fetch-upstream.sh` and `python3 ci/patch_test.py`: the tests apply the patch to the new commit, and their list of damage (`DAMAGE`) names the places the patch edits. The rules of the paths to the server run in Node.js 22.6 or later ([`ci/path_choice_test.mjs`](ci/path_choice_test.mjs)); without one the tests skip them, CI never does.
+2. Run `ci/fetch-upstream.sh` and `python3 ci/patch_test.py`: the tests apply the patch to the new commit, and their list of damage (`DAMAGE`) names the places the patch edits. The rules of the paths to the server and of who may mention everyone with "@all" run in Node.js 22.6 or later ([`ci/path_choice_test.mjs`](ci/path_choice_test.mjs), [`ci/mention_all_test.mjs`](ci/mention_all_test.mjs)); without one the tests skip them, CI never does.
 3. Push. Where the upstream moved something, `ci/patch.py` names the file and the text it expected.
 
 ## License
