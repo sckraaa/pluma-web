@@ -796,6 +796,10 @@ DAMAGE = (
     *((rel, old, damaged(old)) for rel, old, _ in patch.STRING_EDITS),
     *((rel, text, damaged(text)) for rel, text in patch.STRING_RELIES_ON),
     *(("src/lang.ts", anchor, damaged(anchor)) for anchor, _ in patch.PLUMA_STRINGS),
+    # "@all" in groups: each edit, and what the edits rely on.
+    *((rel, old, damaged(old)) for rel, old, _ in patch.MENTION_ALL_EDITS),
+    *((rel, text, damaged(text)) for rel, text in patch.MENTION_ALL_RELIES_ON),
+    ("src/layer.d.ts", "export namespace ChatBannedRights {", "export namespace ChatBannedRight {"),
 )
 
 
@@ -1923,6 +1927,92 @@ class UpstreamTest(unittest.TestCase):
                 changed = dict(sources, **{rel: sources[rel].replace(old, new, 1)})
                 with self.assertRaisesRegex(patch.PatchError, re.escape(error)):
                     patch.verify_strings(changed)
+
+    def test_mention_all(self):
+        tree, c = self.run_patch()
+        # The right and the marker: the server's bits 31 and 30 of chatBannedRights, after Telegram's last one.
+        self.assertIn('{"name":"manage_linked_peers","type":"flags.28?true"},'
+                      '{"name":"mention_all_known","type":"flags.30?true"},'
+                      '{"name":"mention_all","type":"flags.31?true"},{"name":"until_date","type":"int"}],'
+                      '"type":"ChatBannedRights"}', tree.read("src/lib/mtproto/schema.ts"))
+        # The marker goes with every chatBannedRights written, whatever built it.
+        serializer = tree.read(patch.MENTION_ALL_SERIALIZER)
+        marker = serializer.index("if(predicate === 'chatBannedRights') {")
+        self.assertLess(marker, serializer.index("this.storeBody(obj, constructorData, field + '[' + predicate + ']');"))
+        self.assertNotIn("mention_all_known", tree.read(patch.MENTION_ALL_PERMISSIONS))
+        # The toggle, after pinning, on the group's defaults and a member's exceptions alike (one list of fields).
+        permissions = tree.read(patch.MENTION_ALL_PERMISSIONS)
+        self.assertLess(permissions.index("'pin_messages'"), permissions.index("flags: ['mention_all']"))
+        self.assertIn("'mention_all', // pluma", tree.read(patch.MENTION_ALL_EDIT_CHAT))
+        # The row: first, the text inserted with no user behind it, the group's own avatar.
+        helper = tree.read(patch.MENTION_ALL_HELPER)
+        self.assertIn("this.render(mentionAll ? [mentionAll, ...out] : out, middleware);", helper)
+        self.assertIn("chatInput.insertAtCaret(MENTION_ALL + ' ', undefined, true);", helper)
+        self.assertIn("return {peerId, name: I18n.format('Pluma.MentionAll.Title', true), description: MENTION_ALL};", helper)
+        self.assertIn("if(message?.fwd_from?.channel_post && message.fwd_from.saved_from_msg_id) return;", helper)
+        self.assertIn("pluma_mention_all_max_members", helper)
+        # "@all" in a message opens nothing; the refusal of a send and of an edit has its text.
+        self.assertIn("if(username.toLowerCase() === 'all') element = document.createElement('a');",
+                      tree.read(patch.MENTION_ALL_RICH_TEXT))
+        self.assertIn("toastNew({langPackKey: 'Pluma.MentionAll.Forbidden'});", tree.read(patch.MENTION_ALL_IM))
+        self.assertIn("forbidden ? 'Pluma.MentionAll.Forbidden' : 'Error.AnError'", tree.read(patch.MENTION_ALL_INPUT))
+        lang = tree.read("src/lang.ts")
+        for key, english in patch.MENTION_ALL_STRINGS.items():
+            self.assertIn(f"  '{key}': '{english}',\n", lang)
+
+        sources = {rel: tree.read(rel) for rel in tree.sources()}
+        patch.verify_mention_all(sources)
+        for rel, old, new, error in (
+            (patch.MENTION_ALL_SERIALIZER, "\n", "\n// obj.pFlags.mention_all_known: true\n",
+             "the marker of \"@all\" is not on every chatBannedRights sent"),
+            (patch.MENTION_ALL_PERMISSIONS, "pFlags: {}\n", "pFlags: {mention_all_known: true}\n",
+             "sharedPermissions.ts: sets mention_all_known"),
+            (patch.MENTION_ALL_RIGHTS, "    case 'mention_all': {\n", "    case 'mention_all_': {\n",
+             "hasRights.ts: the edit of \"@all\" is not there once"),
+            (patch.MENTION_ALL_HELPER, "[mentionAll, ...out]", "[...out, mentionAll]", "is not there once"),
+            (patch.MENTION_ALL_HELPER, "chatInput.insertAtCaret(MENTION_ALL + ' ', undefined, true);",
+             "chatInput.mentionUser(peerId, true);", "is not there once"),
+            ("src/layer.d.ts", "      mention_all?: true, // pluma", "      mention_al?: true, // pluma",
+             "chatBannedRights has no mention_all"),
+            ("src/lang.ts", "  'Pluma.MentionAll.Exception': 'no @all',\n", "", "is not there once"),
+        ):
+            with self.subTest(error=error):
+                self.assertIn(old, sources[rel])
+                changed = dict(sources, **{rel: sources[rel].replace(old, new, 1)})
+                with self.assertRaisesRegex(patch.PatchError, re.escape(error)):
+                    patch.verify_mention_all(changed)
+
+    def test_mention_all_rights(self):
+        # Who may mention everyone, run in Node.js on the patched hasRights.ts.
+        if not os.environ.get("CI") and not node_strips_types():
+            self.skipTest("no Node.js that strips types (22.6 or later)")
+        tree, _ = self.run_patch()
+        rights = tree.read(patch.MENTION_ALL_RIGHTS)
+        imports = re.findall(r"(?m)^import [^\n]*\n", rights)
+        self.assertEqual(imports, ["import {Chat, ChatAdminRights, ChatBannedRights} from '@layer';\n",
+                                   "import {ChatRights} from '@appManagers/appChatsManager';\n"])
+        with tempfile.TemporaryDirectory() as d:
+            ts = pathlib.Path(d) / "hasRights.ts"
+            for broken in (False, True):
+                text = "".join(rights.split("".join(imports), 1))
+                if broken:
+                    # The tests see the code: the group's own restriction left out makes them fail.
+                    head, case = text.split("    case 'mention_all': {\n", 1)
+                    changed = case.replace(" && !(chat as Chat.channel).default_banned_rights?.pFlags[action])", ")", 1)
+                    self.assertNotEqual(changed, case)
+                    text = head + "    case 'mention_all': {\n" + changed
+                ts.write_text(text, encoding="utf-8")
+                run = subprocess.run(["node", "--experimental-strip-types", "--no-warnings", "--test-reporter=tap",
+                                      str(ROOT / "ci/mention_all_test.mjs")],
+                                     env={**os.environ, "MENTION_ALL_RIGHTS": ts.as_uri()},
+                                     capture_output=True, text=True)
+                with self.subTest(broken=broken):
+                    if broken:
+                        self.assertNotEqual(run.returncode, 0, run.stdout)
+                    else:
+                        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+                        self.assertRegex(run.stdout, r"(?m)^# pass [1-9]\d*$")
+                        self.assertRegex(run.stdout, r"(?m)^# fail 0$")
 
     def test_transcription(self):
         tree, c = self.run_patch()

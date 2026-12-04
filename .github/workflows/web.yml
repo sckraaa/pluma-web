@@ -47,7 +47,8 @@ jobs:
           persist-credentials: false
       - name: Fetch upstream
         run: ci/fetch-upstream.sh
-      # The tests run the rules of the paths to the server in Node.js.
+      # The tests run the rules of the paths to the server and of "@all" in
+      # Node.js.
       - name: Toolchain of upstream.env
         id: toolchain
         run: |
@@ -58,7 +59,7 @@ jobs:
           node-version: ${{ steps.toolchain.outputs.node }}
           package-manager-cache: false
       - name: Patch script tests
-        run: python3 -I ci/patch_test.py -v
+        run: ci/tests.sh
       - name: Shell scripts
         run: shellcheck -x ci/*.sh e2e/*.sh brand/*.sh
 

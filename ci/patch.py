@@ -2000,6 +2000,9 @@ def patch(tree, c):
     premium_gradient(tree)
     strings(tree)
 
+    # "@all" in groups.
+    mention_all(tree)
+
 
 def verify(tree, c):
     """Checks the result independently of how the edits were made."""
@@ -2146,6 +2149,7 @@ def verify(tree, c):
     verify_palette(sources)
     verify_premium_gradient(tree, sources)
     verify_strings(sources)
+    verify_mention_all(sources)
 
 
 
@@ -7383,6 +7387,297 @@ def verify_strings(sources):
     for anchor, lines in PLUMA_STRINGS:
         if lang.count(anchor + lines) != 1:
             raise PatchError(f"src/lang.ts: {lines.strip()[:60]!r} is not there once")
+
+
+# --- "@all" in groups ----------------------------------------------------------
+# Task 119 of the server (ADR 0076): "@all" in a group or a supergroup mentions
+# every member. The server marks it with a plain messageEntityMention and
+# mentions everyone, so the counter, the jump to the mention and the
+# notification through a muted chat need nothing here. The client gets what
+# Telegram has no place for: the right in chatBannedRights (bit 31,
+# mention_all: set, only admins may), the marker of a client that knows it
+# (bit 30, mention_all_known: the server takes bit 31 only then, so an older
+# build editing other rights does not reset it), the first row of the mention
+# suggestions, a toggle on the Permissions screen, the text of the server's
+# refusal, and "@all" that opens nothing when clicked.
+MENTION_ALL_RIGHTS = "src/lib/appManagers/utils/chats/hasRights.ts"
+MENTION_ALL_PERMISSIONS = "src/components/sidebarRight/tabs/groupPermissions/sharedPermissions.ts"
+MENTION_ALL_EDIT_CHAT = "src/components/sidebarRight/tabs/editChat.tsx"
+MENTION_ALL_HELPER = "src/components/chat/mentionsHelper.ts"
+MENTION_ALL_RICH_TEXT = "src/lib/richTextProcessor/wrapRichText.ts"
+MENTION_ALL_IM = "src/lib/appImManager.ts"
+MENTION_ALL_INPUT = "src/components/chat/input.ts"
+MENTION_ALL_SERIALIZER = "src/lib/mtproto/tl_utils.ts"
+MENTION_ALL_ADMIN_LOG = "src/components/sidebarRight/tabs/adminRecentActions/participantRightsMap.ts"
+# The two fields of the server's chatBannedRights#9f120418 after Telegram's
+# last one (tools/tllayergen/schema/pluma.tl of the server).
+MENTION_ALL_SCHEMA_OLD = ('{"name":"manage_linked_peers","type":"flags.28?true"},{"name":"until_date","type":"int"}],'
+                          '"type":"ChatBannedRights"}')
+MENTION_ALL_SCHEMA_NEW = ('{"name":"manage_linked_peers","type":"flags.28?true"},'
+                          '{"name":"mention_all_known","type":"flags.30?true"},'
+                          '{"name":"mention_all","type":"flags.31?true"},{"name":"until_date","type":"int"}],'
+                          '"type":"ChatBannedRights"}')
+# The marker, set where every TL object is written: every chatBannedRights the
+# client sends carries it, whichever screen or action built the rights (a
+# cleared exception too, which must clear the bit).
+MENTION_ALL_MARKER = (
+    "    // pluma: every chatBannedRights this client sends says it knows mention_all, a right Pluma added to\n"
+    "    // Telegram's: the server takes that bit only then, and keeps it from a client that does not (ADR 0076)\n"
+    "    if(predicate === 'chatBannedRights') {\n"
+    "      obj = obj.pFlags ? {...obj, pFlags: {...obj.pFlags, mention_all_known: true}} : {...obj, mention_all_known: true};\n"
+    "    }\n\n")
+MENTION_ALL_RIGHT = (
+    "    // pluma: \"@all\", a right Pluma added to Telegram's (ADR 0076 of the server), in groups only. An admin may,\n"
+    "    // a member while neither the group nor the member's own restrictions forbid it: the two add up, as edit_rank's\n"
+    "    case 'mention_all': {\n"
+    "      if(chat._ === 'community' || (chat as Chat.channel).pFlags.broadcast || (chat as Chat.channel).pFlags.monoforum) {\n"
+    "        return false;\n"
+    "      }\n\n"
+    "      return isAdmin || (!myFlags[action] && !(chat as Chat.channel).default_banned_rights?.pFlags[action]);\n"
+    "    }\n\n")
+MENTION_ALL_TOGGLE = (
+    "      // pluma: \"@all\" (ADR 0076 of the server), a right of groups only\n"
+    "      (chat._ === 'chat' || (chat.pFlags.megagroup && !chat.pFlags.monoforum)) &&\n"
+    "        {flags: ['mention_all'], text: 'Pluma.MentionAll.Right', exceptionText: 'Pluma.MentionAll.Exception'},\n")
+MENTION_ALL_SELECT = (
+    "        // pluma: the row of \"@all\" stands for no one: its text alone goes into the field\n"
+    "        if((target as HTMLElement).dataset.mentionAll) {\n"
+    "          chatInput.insertAtCaret(MENTION_ALL + ' ', undefined, true);\n"
+    "          return;\n"
+    "        }\n\n")
+MENTION_ALL_ROW = (
+    "      // pluma: \"@all\" first, where the user may mention everyone (ADR 0076 of the server)\n"
+    "      const mentionAll = await this.getMentionAllRow(managers, peerId, trimmed);\n"
+    "      if(!middleware()) return;\n"
+    "      this.render(mentionAll ? [mentionAll, ...out] : out, middleware);\n"
+    "      if(mentionAll) (this.list.firstElementChild as HTMLElement).dataset.mentionAll = '1';\n"
+    "    });\n\n"
+    "    return true;\n"
+    "  }\n\n"
+    "  /**\n"
+    "   * pluma: the row of \"@all\" (ADR 0076 of the server) while the query may still become it, in a group or a\n"
+    "   * supergroup: not a channel, its direct messages or the comments of a post (in the thread of the copy of a post\n"
+    "   * or replying to one, which contextMenu.ts tells by the copy's forward header), for whoever may mention everyone\n"
+    "   * there, and in a supergroup of no more members than the server mentions (pluma_mention_all_max_members of the\n"
+    "   * app config, which a server without \"@all\" does not send)\n"
+    "   */\n"
+    "  private async getMentionAllRow(managers: AppManagers, peerId: PeerId, query: string) {\n"
+    "    if(!peerId || !peerId.isAnyChat() || !MENTION_ALL.startsWith(query.toLowerCase())) return;\n"
+    "    const chatId = peerId.toChatId();\n"
+    "    const chat = await managers.appChatsManager.getChat(chatId) as Chat.chat | Chat.channel;\n"
+    "    const isGroup = chat?._ === 'chat' || (chat?._ === 'channel' && chat.pFlags.megagroup && !chat.pFlags.monoforum);\n"
+    "    if(!isGroup || !hasRights(chat, 'mention_all')) return;\n\n"
+    "    const appConfig = await managers.apiManager.getAppConfig() as MTAppConfig & {pluma_mention_all_max_members?: number};\n"
+    "    const max = appConfig.pluma_mention_all_max_members;\n"
+    "    if(typeof max !== 'number') return;\n\n"
+    "    if(chat._ === 'channel') {\n"
+    "      const full = await managers.appProfileManager.getChatFull(chatId) as ChatFull.channelFull;\n"
+    "      const count = full?.participants_count ?? chat.participants_count;\n"
+    "      if(count && count > max) return;\n\n"
+    "      const {chat: {threadId}, replyToMsgId, replyToPeerId} = this.chatInput;\n"
+    "      for(const mid of [threadId, (!replyToPeerId || replyToPeerId === peerId) && replyToMsgId]) {\n"
+    "        if(!mid) continue;\n"
+    "        const message = await managers.appMessagesManager.getMessageByPeer(peerId, mid) as Message.message;\n"
+    "        if(message?.fwd_from?.channel_post && message.fwd_from.saved_from_msg_id) return;\n"
+    "        // a reply to a comment is a comment: the top of its thread is the post's copy\n"
+    "        const header = message?.reply_to;\n"
+    "        const topMid = header?._ === 'messageReplyHeader' && !header.reply_to_peer_id && (header.reply_to_top_id || header.reply_to_msg_id);\n"
+    "        const top = topMid ? await managers.appMessagesManager.getMessageByPeer(peerId, topMid) as Message.message : undefined;\n"
+    "        if(top?.fwd_from?.channel_post && top.fwd_from.saved_from_msg_id) return;\n"
+    "      }\n"
+    "    }\n\n"
+    "    return {peerId, name: I18n.format('Pluma.MentionAll.Title', true), description: MENTION_ALL};\n"
+    "  }\n"
+    "}\n")
+MENTION_ALL_EDITS = (
+    # A message that starts with "@all " asks no inline bot.
+    (MENTION_ALL_INPUT,
+     "      if(inlineMatch && !(allowGuestChat && this.knownGuestBots.has(inlineMatch[1].toLowerCase()))) {\n",
+     "      if(inlineMatch && inlineMatch[1].toLowerCase() !== 'all' && // pluma: \"@all\" is no bot (ADR 0076 of the server)\n"
+     "        !(allowGuestChat && this.knownGuestBots.has(inlineMatch[1].toLowerCase()))) {\n"),
+    ("src/lib/mtproto/schema.ts", MENTION_ALL_SCHEMA_OLD, MENTION_ALL_SCHEMA_NEW),
+    ("src/global.d.ts",
+     "    | 'VOICE_MESSAGES_FORBIDDEN'\n",
+     "    | 'VOICE_MESSAGES_FORBIDDEN'\n"
+     "    | 'CHAT_SEND_MENTION_ALL_FORBIDDEN' // pluma: \"@all\" where only admins may (ADR 0076 of the server)\n"),
+    (MENTION_ALL_SERIALIZER,
+     "    this.storeBody(obj, constructorData, field + '[' + predicate + ']');\n",
+     MENTION_ALL_MARKER + "    this.storeBody(obj, constructorData, field + '[' + predicate + ']');\n"),
+    (MENTION_ALL_RIGHTS, "    // case 'view_statistics': {\n", MENTION_ALL_RIGHT + "    // case 'view_statistics': {\n"),
+    (MENTION_ALL_PERMISSIONS,
+     "      {flags: ['pin_messages'], text: 'UserRestrictionsPinMessages', exceptionText: 'UserRestrictionsNoPinMessages'},\n",
+     "      {flags: ['pin_messages'], text: 'UserRestrictionsPinMessages', exceptionText: 'UserRestrictionsNoPinMessages'},\n"
+     + MENTION_ALL_TOGGLE),
+    # The changes of a group's rights in its recent actions.
+    (MENTION_ALL_ADMIN_LOG,
+     "  manage_linked_peers: null\n};\n",
+     "  manage_linked_peers: null,\n"
+     "  // pluma: \"@all\" (ADR 0076 of the server); the marker is never kept\n"
+     "  mention_all: 'Pluma.MentionAll.Right',\n"
+     "  mention_all_known: null\n"
+     "};\n"),
+    # The count of the group's permissions on its edit screen ("N/M").
+    (MENTION_ALL_EDIT_CHAT,
+     "  'pin_messages',\n  'change_info'\n] as const satisfies readonly ChatRights[];\n",
+     "  'pin_messages',\n  'mention_all', // pluma: \"@all\" (ADR 0076 of the server)\n  'change_info'\n"
+     "] as const satisfies readonly ChatRights[];\n"),
+    (MENTION_ALL_HELPER,
+     "import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';\n",
+     "import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';\n"
+     "import hasRights from '@appManagers/utils/chats/hasRights';\n"
+     "import {Chat, ChatFull, Message} from '@layer';\n"
+     "import I18n from '@lib/langPack';\n\n"
+     "// pluma: the text that mentions every member of a group (ADR 0076 of the server)\n"
+     "const MENTION_ALL = '@all';\n"),
+    (MENTION_ALL_HELPER,
+     "    chatInput: ChatInput,\n"
+     "    private managers: AppManagers\n"
+     "  ) {\n"
+     "    super(\n"
+     "      appendTo,\n"
+     "      controller,\n"
+     "      'mentions-helper',\n"
+     "      (target) => {\n",
+     "    private chatInput: ChatInput,\n"
+     "    private managers: AppManagers\n"
+     "  ) {\n"
+     "    super(\n"
+     "      appendTo,\n"
+     "      controller,\n"
+     "      'mentions-helper',\n"
+     "      (target) => {\n"
+     + MENTION_ALL_SELECT),
+    (MENTION_ALL_HELPER,
+     "      const out = (await Promise.all(p)).filter(Boolean);\n"
+     "      if(!middleware()) return;\n"
+     "      this.render(out, middleware);\n"
+     "    });\n\n"
+     "    return true;\n"
+     "  }\n"
+     "}\n",
+     "      const out = (await Promise.all(p)).filter(Boolean);\n"
+     + MENTION_ALL_ROW),
+    # "@all" is drawn as a mention, but leads to no username: there is no "all".
+    (MENTION_ALL_RICH_TEXT,
+     "          element = wrapTelegramUrlToAnchor('t.me/' + username);\n"
+     "          element.className = 'mention';\n",
+     "          element = wrapTelegramUrlToAnchor('t.me/' + username);\n"
+     "          // pluma: \"@all\" mentions every member of a group and names no one (ADR 0076 of the server)\n"
+     "          if(username.toLowerCase() === 'all') element = document.createElement('a');\n"
+     "          element.className = 'mention';\n"),
+    # The server's refusal of "@all": of a message sent, and of an edit.
+    (MENTION_ALL_IM,
+     "    rootScope.addEventListener('message_error', ({peerId, error}) => {\n",
+     "    rootScope.addEventListener('message_error', ({peerId, error}) => {\n"
+     "      // pluma: \"@all\" where only admins may mention everyone (ADR 0076 of the server)\n"
+     "      if(error.type === 'CHAT_SEND_MENTION_ALL_FORBIDDEN') {\n"
+     "        toastNew({langPackKey: 'Pluma.MentionAll.Forbidden'});\n"
+     "      }\n\n"),
+    (MENTION_ALL_INPUT,
+     "      } catch{\n"
+     "        if(isCurrent()) toastNew({langPackKey: 'Error.AnError'});\n"
+     "        return;\n"
+     "      }\n",
+     "      } catch(err) {\n"
+     "        // pluma: \"@all\" where only admins may mention everyone (ADR 0076 of the server)\n"
+     "        const forbidden = (err as ApiError)?.type === 'CHAT_SEND_MENTION_ALL_FORBIDDEN';\n"
+     "        if(isCurrent()) toastNew({langPackKey: forbidden ? 'Pluma.MentionAll.Forbidden' : 'Error.AnError'});\n"
+     "        return;\n"
+     "      }\n"),
+    # The English of the strings; the server's language pack has the rest
+    # (pkg/langpack own.json, webk).
+    ("src/lang.ts",
+     "  'UserRestrictionsPinMessages': 'Pin Messages',\n",
+     "  'UserRestrictionsPinMessages': 'Pin Messages',\n"
+     "  'Pluma.MentionAll.Title': 'Mention everyone',\n"
+     "  'Pluma.MentionAll.Right': 'Mention Everyone (@all)',\n"
+     "  'Pluma.MentionAll.Exception': 'no @all',\n"
+     "  'Pluma.MentionAll.Forbidden': 'Only admins can mention everyone in this group.',\n"),
+)
+# What the edits rely on: the layer's fields of chatBannedRights end with
+# manage_linked_peers (the bits 30 and 31 are free), the serializer sets the
+# bit of a 'true' field it finds in pFlags, the Permissions screen builds the
+# rights it sends from its fields, hasRights is the gate of every right, the
+# field's helper replaces the query with what it inserts, toastNew and ApiError
+# are at hand where the refusal is shown, and a mention with no username is
+# still drawn as one.
+MENTION_ALL_RELIES_ON = (
+    ("src/layer.d.ts", "      manage_linked_peers?: true,\n    }>,\n    until_date: number\n  };\n}\n\n/**\n"
+                       " * @link https://core.telegram.org/type/InputWallPaper\n"),
+    (MENTION_ALL_SERIALIZER,
+     "        if(condType[1] === 'true' ? pFlags?.[param.name] : obj[param.name] !== undefined) {\n"),
+    (MENTION_ALL_SERIALIZER, "  public storeObject(obj: any, type: string, field?: string) {\n"),
+    (MENTION_ALL_PERMISSIONS,
+     "    v = v.filter(Boolean);\n\n\n    const map: {[action in ChatRights]?: PermissionsCheckboxFieldsField} = {};\n"),
+    (MENTION_ALL_PERMISSIONS, "      info.checked = hasRights(chat, mainFlag, rights);\n"),
+    (MENTION_ALL_PERMISSIONS, "    const IGNORE_FLAGS: Set<ChatRights> = new Set([\n      'send_media'\n    ]);\n"),
+    (MENTION_ALL_EDIT_CHAT, "      return count + +hasRights(chat(), flag, chat().default_banned_rights);\n"),
+    (MENTION_ALL_INPUT, "  public insertAtCaret(insertText: string, insertEntity?: MessageEntity, isHelper = true, replaceText?: string) {\n"),
+    (MENTION_ALL_INPUT, "  public replyToMsgId: MessageSendingParams['replyToMsgId'];\n"),
+    (MENTION_ALL_INPUT, "  public replyToPeerId: MessageSendingParams['replyToPeerId'];\n"),
+    (MENTION_ALL_INPUT, "import {toast, toastNew} from '@components/toast';\n"),
+    (MENTION_ALL_IM, "import {hideToast, toast, toastNew} from '@components/toast';\n"),
+    ("src/components/chat/autocompleteHelper.ts", "  protected list: HTMLElement;\n"),
+    ("src/global.d.ts", "  type ApiError = {\n    type: ErrorType,\n"),
+)
+# The keys of the strings and their English, as the server's own.json has them.
+MENTION_ALL_STRINGS = {
+    "Pluma.MentionAll.Title": "Mention everyone",
+    "Pluma.MentionAll.Right": "Mention Everyone (@all)",
+    "Pluma.MentionAll.Exception": "no @all",
+    "Pluma.MentionAll.Forbidden": "Only admins can mention everyone in this group.",
+}
+
+
+def mention_all(tree):
+    for rel, text in MENTION_ALL_RELIES_ON:
+        tree.expect(rel, text)
+    tree.replace_within("src/layer.d.ts", "export namespace ChatBannedRights {\n", "\n}\n", (
+        ("      manage_linked_peers?: true,\n",
+         "      manage_linked_peers?: true,\n"
+         "      mention_all_known?: true, // pluma: ADR 0076 of the server\n"
+         "      mention_all?: true, // pluma: ADR 0076 of the server\n", 1),))
+    for rel, old, new in MENTION_ALL_EDITS:
+        tree.replace(rel, old, new)
+
+
+def verify_mention_all(sources):
+    for rel, old, new in MENTION_ALL_EDITS:
+        if sources[rel].count(new) != 1:
+            raise PatchError(f"{rel}: the edit of \"@all\" is not there once")
+        if old not in new and old in sources[rel]:
+            raise PatchError(f"{rel}: upstream's text the \"@all\" edit replaces is still there")
+    # The fields of the right: once in the schema, once in the type.
+    schema = sources["src/lib/mtproto/schema.ts"]
+    for field in ('{"name":"mention_all_known","type":"flags.30?true"}', '{"name":"mention_all","type":"flags.31?true"}'):
+        if schema.count(field) != 1:
+            raise PatchError(f"schema.ts: {field} is not in chatBannedRights once")
+    rights_type = sources["src/layer.d.ts"].split("export namespace ChatBannedRights {\n", 1)[-1].split("\n}\n", 1)[0]
+    if "      mention_all_known?: true," not in rights_type or "      mention_all?: true," not in rights_type:
+        raise PatchError("layer.d.ts: chatBannedRights has no mention_all and mention_all_known")
+    # Only the serializer sets the marker: a screen that set it would read as
+    # a right in the comparison of what changed.
+    # The schema, the type and the recent actions name it, as no change.
+    named = (MENTION_ALL_SERIALIZER, MENTION_ALL_ADMIN_LOG, "src/layer.d.ts", "src/lib/mtproto/schema.ts")
+    for rel, text in sources.items():
+        if rel not in named and re.search(r"\bmention_all_known\b", text):
+            raise PatchError(f"{rel}: sets mention_all_known, which only the serializer may")
+    if sources[MENTION_ALL_SERIALIZER].count("mention_all_known: true") != 2:
+        raise PatchError(f"{MENTION_ALL_SERIALIZER}: the marker of \"@all\" is not on every chatBannedRights sent")
+    # The right is asked through hasRights, and its case comes before the
+    # function's last answer, which would allow it.
+    rights = sources[MENTION_ALL_RIGHTS]
+    case = rights.find("    case 'mention_all': {\n")
+    if case < 0 or case > rights.rfind("  return true;\n}"):
+        raise PatchError(f"{MENTION_ALL_RIGHTS}: hasRights does not answer for mention_all")
+    # The row: one, first, inserting the text with no user.
+    helper = sources[MENTION_ALL_HELPER]
+    if helper.count("[mentionAll, ...out]") != 1 or "mentionUser(" in helper.split("dataset.mentionAll)", 1)[1].split("return;", 1)[0]:
+        raise PatchError(f"{MENTION_ALL_HELPER}: the row of \"@all\" is not first, or picks a user")
+    lang = sources["src/lang.ts"]
+    for key, english in MENTION_ALL_STRINGS.items():
+        if lang.count(f"  '{key}': '{english}',\n") != 1:
+            raise PatchError(f"src/lang.ts: {key} is not there once with its English")
 
 
 def main(argv=None):
