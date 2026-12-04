@@ -7479,12 +7479,22 @@ MENTION_ALL_ROW = (
     "        if(!mid) continue;\n"
     "        const message = await managers.appMessagesManager.getMessageByPeer(peerId, mid) as Message.message;\n"
     "        if(message?.fwd_from?.channel_post && message.fwd_from.saved_from_msg_id) return;\n"
+    "        // a reply to a comment is a comment: the top of its thread is the post's copy\n"
+    "        const header = message?.reply_to;\n"
+    "        const topMid = header?._ === 'messageReplyHeader' && !header.reply_to_peer_id && (header.reply_to_top_id || header.reply_to_msg_id);\n"
+    "        const top = topMid ? await managers.appMessagesManager.getMessageByPeer(peerId, topMid) as Message.message : undefined;\n"
+    "        if(top?.fwd_from?.channel_post && top.fwd_from.saved_from_msg_id) return;\n"
     "      }\n"
     "    }\n\n"
     "    return {peerId, name: I18n.format('Pluma.MentionAll.Title', true), description: MENTION_ALL};\n"
     "  }\n"
     "}\n")
 MENTION_ALL_EDITS = (
+    # A message that starts with "@all " asks no inline bot.
+    (MENTION_ALL_INPUT,
+     "      if(inlineMatch && !(allowGuestChat && this.knownGuestBots.has(inlineMatch[1].toLowerCase()))) {\n",
+     "      if(inlineMatch && inlineMatch[1].toLowerCase() !== 'all' && // pluma: \"@all\" is no bot (ADR 0076 of the server)\n"
+     "        !(allowGuestChat && this.knownGuestBots.has(inlineMatch[1].toLowerCase()))) {\n"),
     ("src/lib/mtproto/schema.ts", MENTION_ALL_SCHEMA_OLD, MENTION_ALL_SCHEMA_NEW),
     ("src/global.d.ts",
      "    | 'VOICE_MESSAGES_FORBIDDEN'\n",
