@@ -13,12 +13,16 @@ Standard library only, so the CI and a developer machine run it as is.
 
 import argparse
 import base64
+import fnmatch
 import hashlib
 import ipaddress
 import json
 import pathlib
 import re
 import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import music as music_catalog  # noqa: E402
 
 # Telegram's networks (https://core.telegram.org/resources/cidr.txt): the
 # datacenter addresses tweb carries for its HTTP transport, and any other a
@@ -2003,6 +2007,9 @@ def patch(tree, c):
     # "@all" in groups.
     mention_all(tree)
 
+    # The sources and the strings of the Music section.
+    music(tree)
+
 
 def verify(tree, c):
     """Checks the result independently of how the edits were made."""
@@ -2150,6 +2157,7 @@ def verify(tree, c):
     verify_premium_gradient(tree, sources)
     verify_strings(sources)
     verify_mention_all(sources)
+    verify_music(tree, sources)
 
 
 
@@ -7678,6 +7686,123 @@ def verify_mention_all(sources):
     for key, english in MENTION_ALL_STRINGS.items():
         if lang.count(f"  '{key}': '{english}',\n") != 1:
             raise PatchError(f"src/lang.ts: {key} is not there once with its English")
+
+
+# --- Music ---------------------------------------------------------------------
+# The Music section (task 128 of the server repository, ADR 0077 section 11):
+# its sources are files of music/web, which go to MUSIC_DIR as they are, and
+# its texts are keys of music/strings.json, the table of the five clients,
+# which go into lang.ts in English; the server's language pack has the other
+# languages (pkg/langpack own.json and patchkeys.json, webk). The build's
+# typecheck compiles the catalog with the rest (pnpm run typecheck: tsc over
+# every source, as tsconfig.json names no "include" or "files"). ci/music.py
+# keeps any address but Pluma's out of it and out of the texts.
+MUSIC_DIR = "src/components/plumaMusic"
+MUSIC_READERS = {".ts": "ts", ".tsx": "ts"}
+MUSIC_BUNDLED = ("en",)
+MUSIC_LANG = "src/lang.ts"
+MUSIC_LANG_ANCHOR = "\n  'Apply': 'Apply'\n};\n"
+MUSIC_LANG_HEAD = "  // pluma: the Music section (ADR 0077 of the server)\n"
+MUSIC_TSCONFIG = "tsconfig.json"
+
+
+def music_sources():
+    """The catalog and the client's strings, checked (ci/music.py)."""
+    try:
+        return (music_catalog.catalog_files("web", MUSIC_READERS),
+                music_catalog.strings("webk", MUSIC_BUNDLED))
+    except music_catalog.CatalogError as e:
+        raise PatchError(str(e)) from None
+
+
+def music_lang_entry(key, english):
+    escaped = english.replace("\\", "\\\\").replace("'", "\\'")
+    return f"  '{key}': '{escaped}',\n"
+
+
+def jsonc(text):
+    """JSON with comments and trailing commas, as tsconfig.json is."""
+    out, i, quoted = [], 0, False
+    while i < len(text):
+        c = text[i]
+        if quoted:
+            # In a string: an escape is two characters, a quote ends it.
+            step = 2 if c == "\\" else 1
+            out.append(text[i:i + step])
+            i += step
+            quoted = c != '"'
+            continue
+        if text.startswith("//", i):
+            end = text.find("\n", i)
+            i = len(text) if end < 0 else end
+            continue
+        if text.startswith("/*", i):
+            end = text.find("*/", i + 2)
+            if end < 0:
+                raise PatchError("tsconfig.json: an unterminated comment")
+            i = end + 2
+            continue
+        quoted = c == '"'
+        out.append(c)
+        i += 1
+    return json.loads(re.sub(r",(\s*[}\]])", r"\1", "".join(out)))
+
+
+def verify_music_typecheck(tree):
+    """tsc of the build reads every file of the catalog."""
+    try:
+        conf = jsonc(tree.read(MUSIC_TSCONFIG))
+    except ValueError as e:
+        raise PatchError(f"{MUSIC_TSCONFIG}: {e}") from None
+    for key in ("include", "files"):
+        if key in conf:
+            raise PatchError(f"{MUSIC_TSCONFIG}: names {key!r}; the typecheck may leave {MUSIC_DIR} out")
+    if (conf.get("compilerOptions") or {}).get("noEmit") is not True:
+        raise PatchError(f"{MUSIC_TSCONFIG}: the typecheck emits; upstream changed it")
+    probe = f"{MUSIC_DIR}/index.ts"
+    for pattern in conf.get("exclude", []):
+        pattern = pattern.rstrip("/")
+        if (probe == pattern or probe.startswith(pattern + "/") or fnmatch.fnmatchcase(probe, pattern)
+                or fnmatch.fnmatchcase(probe, pattern + "/*") or fnmatch.fnmatchcase(probe, pattern + "/**")):
+            raise PatchError(f"{MUSIC_TSCONFIG}: excludes {MUSIC_DIR} ({pattern!r})")
+
+
+def music(tree):
+    files, entries = music_sources()
+    base = tree.root / MUSIC_DIR
+    if base.exists() and any(p.is_file() for p in base.rglob("*")):
+        raise PatchError(f"{MUSIC_DIR}: already there; upstream has a directory of that name")
+    for rel, text in files:
+        (base / rel).parent.mkdir(parents=True, exist_ok=True)
+        tree.write(f"{MUSIC_DIR}/{rel}", text)
+    for key, _ in entries:
+        tree.expect(MUSIC_LANG, f"  '{key}': ", 0)
+    if entries:
+        tree.replace(MUSIC_LANG, MUSIC_LANG_ANCHOR,
+                     "\n" + MUSIC_LANG_HEAD + "".join(music_lang_entry(key, text["en"]) for key, text in entries)
+                     + MUSIC_LANG_ANCHOR)
+
+
+def verify_music(tree, sources):
+    files, entries = music_sources()
+    base = tree.root / MUSIC_DIR
+    present = sorted(p.relative_to(base).as_posix() for p in base.rglob("*") if p.is_file()) if base.is_dir() else []
+    if present != [rel for rel, _ in files]:
+        raise PatchError(f"{MUSIC_DIR}: holds {present}, the catalog {[rel for rel, _ in files]}")
+    keys = music_catalog.table_keys()
+    for rel, text in files:
+        found = tree.read(f"{MUSIC_DIR}/{rel}")
+        if found != text:
+            raise PatchError(f"{MUSIC_DIR}/{rel}: not the file of music/web")
+        try:
+            music_catalog.check_file(f"{MUSIC_DIR}/{rel}", found, music_catalog.reader_of(rel, MUSIC_READERS), keys)
+        except music_catalog.CatalogError as e:
+            raise PatchError(str(e)) from None
+    lang = sources[MUSIC_LANG]
+    for key, text in entries:
+        if lang.count(f"  '{key}': ") != 1 or music_lang_entry(key, text["en"]) not in lang:
+            raise PatchError(f"{MUSIC_LANG}: {key} is not there once with its English")
+    verify_music_typecheck(tree)
 
 
 def main(argv=None):

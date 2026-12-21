@@ -426,7 +426,7 @@ class TreeTest(unittest.TestCase):
 # What the patch reads, from the commit upstream.env pins.
 UPSTREAM_PATHS = ("src", "public/version", "public/site.webmanifest", "public/site_apple.webmanifest",
                   "public/browserconfig.xml", "public/assets/img", "public/changelogs", "package.json", "index.html", "vite.config.ts",
-                  "keepAsset.js")
+                  "keepAsset.js", "tsconfig.json")
 
 THEME = "src/helpers/themeController.ts"
 STATE = "src/config/state.ts"
@@ -2633,6 +2633,110 @@ class NoAiEditorTest(unittest.TestCase):
             patch.no_ai_editor(tree)
             tree.write(patch.AI_NEW_MEDIA, tree.read(patch.AI_NEW_MEDIA) + "// ai: chat.input.getAiEditorContext()\n")
             patch.verify_no_ai_editor(self.sources(tree))
+
+
+
+class MusicTest(unittest.TestCase):
+    LANG = "const lang = {\n  'Animations': 'Animations',\n\n  'Apply': 'Apply'\n};\n\nexport default lang;\n"
+    TSCONFIG = ('{\n  "compilerOptions": {\n    "noEmit": true, /* Do not emit */\n    // "outDir": "x",\n  },\n'
+                '  "exclude": [\n    "node_modules",\n    "src/vendor/**/*.js",\n  ]\n}\n')
+    KEYS = {"android": "PlumaMusicTitle", "ios": "Pluma.Music.Title", "macos": "Pluma.Music.Title",
+            "tdesktop": "lng_pluma_music_title", "webk": "Pluma.Music.Title"}
+
+    def tree(self, root, tsconfig=TSCONFIG):
+        (root / "src/lib/mtproto").mkdir(parents=True, exist_ok=True)
+        (root / "src/lib/mtproto/dcConfigurator.ts").write_text("")
+        (root / patch.MUSIC_LANG).write_text(self.LANG)
+        (root / patch.MUSIC_TSCONFIG).write_text(tsconfig)
+        return patch.Tree(root)
+
+    def catalog(self, root, files, entries=()):
+        """A catalog of its own in root/music, which the patch then takes."""
+        base = root / "music"
+        for rel, text in files.items():
+            (base / "web" / rel).parent.mkdir(parents=True, exist_ok=True)
+            (base / "web" / rel).write_text(text)
+        (base / "strings.json").write_text(json.dumps({"strings": list(entries)}))
+        return mock.patch.object(patch.music_catalog, "CATALOG", base)
+
+    def run_patch(self, tree):
+        patch.music(tree)
+        patch.verify_music(tree, {patch.MUSIC_LANG: tree.read(patch.MUSIC_LANG)})
+
+    def test_repository_catalog(self):
+        with tempfile.TemporaryDirectory() as d:
+            tree = self.tree(pathlib.Path(d))
+            self.run_patch(tree)
+            self.assertEqual(tree.read(f"{patch.MUSIC_DIR}/index.ts"), (ROOT / "music/web/index.ts").read_text())
+            self.assertEqual(tree.read(patch.MUSIC_LANG), self.LANG)
+            # A second run finds the directory there.
+            with self.assertRaisesRegex(patch.PatchError, "already there"):
+                patch.music(tree)
+
+    def test_strings(self):
+        entries = [{"keys": self.KEYS, "text": {"en": "Music", "ru": "Музыка"}},
+                   {"keys": {"android": "PlumaMusicEmpty", "ios": "Pluma.Music.Empty", "macos": "Pluma.Music.Empty",
+                             "tdesktop": "lng_pluma_music_empty", "webk": "Pluma.Music.Empty"},
+                    "text": {"en": "Nothing here. Don't worry"}}]
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            tree = self.tree(root / "tree")
+            with self.catalog(root, {"index.ts": "export const KEY = 'Pluma.Music.Title';\n"}, entries):
+                self.run_patch(tree)
+                lang = tree.read(patch.MUSIC_LANG)
+                self.assertIn("  'Animations': 'Animations',\n\n  // pluma: the Music section (ADR 0077 of the server)\n"
+                              "  'Pluma.Music.Title': 'Music',\n  'Pluma.Music.Empty': 'Nothing here. Don\\'t worry',\n"
+                              "\n  'Apply': 'Apply'\n};\n", lang)
+                tree.write(patch.MUSIC_LANG, lang.replace("'Music'", "'Songs'"))
+                with self.assertRaisesRegex(patch.PatchError, "Pluma.Music.Title is not there once"):
+                    patch.verify_music(tree, {patch.MUSIC_LANG: tree.read(patch.MUSIC_LANG)})
+            # A key upstream already has.
+            tree = self.tree(root / "again")
+            tree.write(patch.MUSIC_LANG, self.LANG.replace("'Animations',", "'Animations',\n  'Pluma.Music.Title': 'x',"))
+            with self.catalog(root, {"index.ts": "export {};\n"}, entries[:1]):
+                with self.assertRaisesRegex(patch.PatchError, "occurrences of \"  'Pluma.Music.Title': \""):
+                    patch.music(tree)
+
+    def test_foreign_address(self):
+        cases = (("export const COVER = 'https://i.ytimg.com/vi/x/hq.jpg';\n", "https://i.ytimg.com"),
+                 ("export const HOST = 'music.youtube.com';\n", "music.youtube.com"),
+                 ("export const IP = '203.0.113.7';\n", "203.0.113.7"),
+                 ("// from https://example.org/page\nexport {};\n", "https://example.org"))
+        for text, what in cases:
+            with self.subTest(what=what), tempfile.TemporaryDirectory() as d:
+                root = pathlib.Path(d)
+                tree = self.tree(root / "tree")
+                with self.catalog(root, {"index.ts": "export {};\n", "cover.tsx": text}):
+                    with self.assertRaisesRegex(patch.PatchError, f"music/web/cover.tsx:\\d+: '{re.escape(what)}' is not an "
+                                                                  "address of Pluma"):
+                        patch.music(tree)
+
+    def test_tree_checked_again(self):
+        with tempfile.TemporaryDirectory() as d:
+            tree = self.tree(pathlib.Path(d))
+            patch.music(tree)
+            sources = {patch.MUSIC_LANG: tree.read(patch.MUSIC_LANG)}
+            tree.write(f"{patch.MUSIC_DIR}/index.ts", "export const U = 'https://example.org';\n")
+            with self.assertRaisesRegex(patch.PatchError, "not the file of music/web"):
+                patch.verify_music(tree, sources)
+            tree.write(f"{patch.MUSIC_DIR}/index.ts", (ROOT / "music/web/index.ts").read_text())
+            tree.write(f"{patch.MUSIC_DIR}/extra.ts", "export {};\n")
+            with self.assertRaisesRegex(patch.PatchError, "holds"):
+                patch.verify_music(tree, sources)
+
+    def test_typecheck_reads_the_catalog(self):
+        for tsconfig, what in ((self.TSCONFIG.replace('  "exclude"', '  "include": ["src/index.ts"],\n  "exclude"'),
+                                "names 'include'"),
+                               (self.TSCONFIG.replace('"node_modules",', '"node_modules", "src/components",'),
+                                "excludes"),
+                               (self.TSCONFIG.replace('"node_modules",', '"node_modules", "src/**/plumaMusic",'),
+                                "excludes"),
+                               (self.TSCONFIG.replace('"noEmit": true', '"noEmit": false'), "emits")):
+            with self.subTest(what=what), tempfile.TemporaryDirectory() as d:
+                tree = self.tree(pathlib.Path(d), tsconfig)
+                patch.music(tree)
+                with self.assertRaisesRegex(patch.PatchError, what):
+                    patch.verify_music(tree, {patch.MUSIC_LANG: tree.read(patch.MUSIC_LANG)})
 
 
 if __name__ == "__main__":
