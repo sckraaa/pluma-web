@@ -10,6 +10,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+import zlib
 from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
@@ -800,6 +801,14 @@ DAMAGE = (
     *((rel, old, damaged(old)) for rel, old, _ in patch.MENTION_ALL_EDITS),
     *((rel, text, damaged(text)) for rel, text in patch.MENTION_ALL_RELIES_ON),
     ("src/layer.d.ts", "export namespace ChatBannedRights {", "export namespace ChatBannedRight {"),
+    # The schema of the Music section: each edit, what it relies on, the types its constructors
+    # join, a constructor or an id of it in upstream's schema.
+    *((rel, old, damaged(old)) for rel, old, _ in patch.MUSIC_SCHEMA_EDITS),
+    *((rel, text, damaged(text)) for rel, text in patch.MUSIC_SCHEMA_USES),
+    ("src/layer.d.ts", "\nexport namespace MessageMedia {\n", "\nexport namespace MessageMedias {\n"),
+    ("src/layer.d.ts", "export interface MethodDeclMap {\n", "export interface MethodsDeclMap {\n"),
+    ("src/lib/mtproto/schema.ts", '"predicate":"messageMediaToDo"', '"predicate":"messageMediaPlumaTrack"'),
+    ("src/lib/mtproto/schema.ts", '"API":{"constructors":[', '"API":{"constructors":[{"id":73255908,"predicate":"x","params":[],"type":"X"},'),
 )
 
 
@@ -822,6 +831,17 @@ def upstream_files():
             if m.isfile():
                 files[m.name] = tar.extractfile(m).read()
     return files
+
+
+def node_strips_types():
+    """Whether a Node.js that runs TypeScript as it is (22.6 and later with
+    --experimental-strip-types, 23.6 and later by default) is on PATH."""
+    try:
+        out = subprocess.run(["node", "--version"], capture_output=True, text=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return False
+    m = re.fullmatch(r"v(\d+)\.(\d+)\.\d+\s*", out)
+    return bool(m) and (int(m.group(1)), int(m.group(2))) >= (22, 6)
 
 
 class RecordingTree(patch.Tree):
@@ -1183,6 +1203,88 @@ class UpstreamTest(unittest.TestCase):
                 (self.root / rel).write_text(text.replace(old, new), encoding="utf-8")
                 with self.assertRaisesRegex(patch.PatchError, "dcConfigurator.ts"):
                     self.run_patch(edges=EDGES)
+
+    def test_music_schema(self):
+        """The Music section's schema on the pinned upstream (task 143): its lines
+        for the serializer and the types, the capability in initConnection, which
+        this build does not declare, and the chats loaded anew when it changes."""
+        tree, c = self.run_patch()
+        constructors, methods = patch.music_schema_lines()
+        self.assertEqual((len(constructors), len(methods)), (49, 22))
+        _, _, schema = patch.schema_json(tree.read(patch.SCHEMA_TS))
+        _, _, before = patch.schema_json(self.files[patch.SCHEMA_TS].decode("utf-8"))
+        self.assertEqual(schema["layer"], c.layer)
+        self.assertEqual(schema["MTProto"], before["MTProto"])
+        for kind, lines in (("constructors", constructors), ("methods", methods)):
+            added = schema["API"][kind][len(before["API"][kind]):]
+            self.assertEqual([x["id"] % (1 << 32) for x in added], [line[1] for line in lines])
+            for x in added:
+                self.assertTrue(-(1 << 31) <= x["id"] < 1 << 31, x)
+        networker = tree.read(patch.NETWORKER)
+        self.assertIn("            params: {_: 'jsonObject', value: [{_: 'jsonObjectValue', key: 'pluma_cdn', "
+                      "value: {_: 'jsonNumber', value: 1}}, ...getMusicInitParams()]},\n", networker)
+        self.assertIn("import {getMusicInitParams} from '@components/plumaMusic/schema'; // pluma\n", networker)
+        # The catalog declares nothing yet, and a state of an older build is told from this one's by 0.
+        self.assertEqual(patch.music_capability(tree.read(patch.MUSIC_SCHEMA_TS)), 0)
+        self.assertIn("  plumaMusicSchema: 0, // pluma", tree.read(patch.STATE_TS))
+        state = tree.read(patch.LOAD_STATE)
+        step = state[state.index("  VERSION: (writer: ReturnType<typeof StateWriter>) => {\n"):]
+        step = step[:step.index("\n  },\n")]
+        self.assertLess(step.index("if(writer.state.build !== BUILD"), step.index("if(writer.state.plumaMusicSchema !== MUSIC_CAPABILITY) {"))
+        # Another initConnection, or the param somewhere else, is refused.
+        for rel, old, new, error in (
+            (patch.LOAD_STATE, "let promise:", "serializer.storeMethod('initConnection', {});\nlet promise:", "initConnection is sent from"),
+            (patch.LOAD_STATE, "let promise:", "const x = {key: 'pluma_music'};\nlet promise:", "pluma_music is said in"),
+            (patch.NETWORKER, ", ...getMusicInitParams()]}", "]}", "networker.ts"),
+            (patch.SCHEMA_TS, '"predicate":"plumaMusicTrack"', '"predicate":"plumaMusicTracks"', "the constructors of the Music section"),
+        ):
+            with self.subTest(rel=rel, new=new[:40]):
+                text = tree.read(rel)
+                self.assertIn(old, text)
+                (self.root / rel).write_text(text.replace(old, new, 1), encoding="utf-8")
+                with self.assertRaisesRegex(patch.PatchError, error):
+                    patch.verify(tree, c)
+                (self.root / rel).write_text(text, encoding="utf-8")
+        patch.verify(tree, c)
+
+    @unittest.skipIf(not os.environ.get("CI") and not node_strips_types(), "no Node.js that strips types (22.6 or later)")
+    def test_music_types_are_the_generators(self):
+        """layer.d.ts has what upstream's own generator makes of the schema with
+        the section's lines: the same types, fields and maps. The order in a type
+        differs, as the generator adds tweb's own constructors after the schema's."""
+        def blocks(text):
+            out = {}
+            for block in re.split(r"\n\n(?=export |/\*\*)", text.strip()):
+                block = re.sub(r"^/\*\*.*?\*/\n", "", block, flags=re.S)
+                head, _, body = block.partition("\n")
+                if head.startswith("export type ") and " | " in head:
+                    name, _, union = head.rstrip(";").partition(" = ")
+                    head, body = name, sorted(union.split(" | "))
+                elif head.startswith("export namespace "):
+                    body = sorted(re.split(r"\n\n", body.removesuffix("\n}")))
+                elif head.startswith("export interface "):
+                    body = sorted(body.splitlines())
+                self.assertNotIn(head, out)
+                out[head] = body
+            return out
+
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            for rel, data in self.files.items():
+                if rel.startswith("src/scripts/"):
+                    (root / rel).parent.mkdir(parents=True, exist_ok=True)
+                    (root / rel).write_bytes(data)
+            path = root / "src/scripts/in/schema.json"
+            schema = json.loads(path.read_text(encoding="utf-8"))
+            for kind, key, lines in zip(("constructors", "methods"), ("predicate", "method"), patch.music_schema_lines()):
+                schema["API"][kind] += json.loads(f"[{patch.music_schema_json(key, lines)[1:]}]")
+            path.write_text(json.dumps(schema), encoding="utf-8")
+            subprocess.run(["node", str(root / "src/scripts/generate_mtproto_types.js"), f"{root}/"], check=True, capture_output=True)
+            made = blocks((root / "layer.d.ts").read_text(encoding="utf-8"))
+        ours = blocks(patch.music_layer(self.files[patch.LAYER_TS].decode("utf-8")))
+        self.assertEqual(set(ours), set(made))
+        for head, body in made.items():
+            self.assertEqual(ours[head], body, head)
 
     def test_damage(self):
         for rel, old, new in DAMAGE:
@@ -2062,7 +2164,7 @@ class UpstreamTest(unittest.TestCase):
         self.assertEqual(files.count("    const cb = () => this.invokeApiWithReference({\n"), 1)
         self.assertIn("      size: doc.size, // pluma: for the HTTPS CDN (cdnHttps.ts)\n", tree.read(patch.DOCS_MANAGER))
         self.assertIn("            params: {_: 'jsonObject', value: [{_: 'jsonObjectValue', key: 'pluma_cdn', "
-                      "value: {_: 'jsonNumber', value: 1}}]},\n", tree.read(patch.NETWORKER))
+                      "value: {_: 'jsonNumber', value: 1}}, ...getMusicInitParams()]},\n", tree.read(patch.NETWORKER))
         # The code of the file: no cache, no cookies, no redirect followed, the
         # response checked, the IV's counter and the hash before the bytes.
         code = patch.CDN_HTTPS_TS
@@ -2242,17 +2344,6 @@ class UpstreamTest(unittest.TestCase):
 
 
 # --- the choice of paths in Node.js -----------------------------------------------
-
-
-def node_strips_types():
-    """Whether a Node.js that runs TypeScript as it is (22.6 and later with
-    --experimental-strip-types, 23.6 and later by default) is on PATH."""
-    try:
-        out = subprocess.run(["node", "--version"], capture_output=True, text=True, check=True).stdout
-    except (OSError, subprocess.CalledProcessError):
-        return False
-    m = re.fullmatch(r"v(\d+)\.(\d+)\.\d+\s*", out)
-    return bool(m) and (int(m.group(1)), int(m.group(2))) >= (22, 6)
 
 
 def run_path_choice_tests(ts):
@@ -2737,6 +2828,64 @@ class MusicTest(unittest.TestCase):
                 patch.music(tree)
                 with self.assertRaisesRegex(patch.PatchError, what):
                     patch.verify_music(tree, {patch.MUSIC_LANG: tree.read(patch.MUSIC_LANG)})
+
+
+class MusicSchemaTest(unittest.TestCase):
+    """The Music section's schema (task 143 of the server repository) without the upstream:
+    music/pluma_own.tl, its TypeScript and the capability of music/web/schema.ts."""
+
+    def test_ids(self):
+        # The kept copy is the server's: each id is the CRC32 of its line without the flags that take
+        # no bytes, and every line is under the capability "music".
+        text = patch.MUSIC_SCHEMA.read_text(encoding="utf-8")
+        constructors, methods = patch.music_schema_lines()
+        self.assertEqual((len(constructors), len(methods)), (49, 22))
+        for name, number, fields, result in constructors + methods:
+            with self.subTest(name=name):
+                line = name + "".join(f" {n}:{t}" for n, t in fields if not re.fullmatch(r"flags\.\d+\?true", t)) + f" = {result}"
+                line = line.replace("<", " ").replace(">", " ").replace("  ", " ").strip()
+                self.assertEqual(f"{number:08x}", f"{zlib.crc32(line.encode()):08x}")
+        self.assertEqual(len({number for _, number, _, _ in constructors + methods}), 71)
+        self.assertEqual(re.findall(r"(?m)^// capability: (.+)$", text), ["music 1"])
+        self.assertLess(text.index("// capability: music 1"), text.index("\nplumaMusicTrack#"))
+        for broken in ("plumaMusicTrack#c19f933 id:long = PlumaMusicTrack;\n---functions---\n", "x#00000001 = X\n", "x#00000001 = X;\n"):
+            with self.subTest(broken=broken), self.assertRaisesRegex(patch.PatchError, "music/pluma_own.tl"):
+                patch.music_schema_lines(broken)
+
+    def test_typescript(self):
+        lines = {name: fields for name, _, fields, _ in sum(patch.music_schema_lines(), [])}
+        self.assertEqual(patch._ts_constructor("messageMediaPlumaTrack", lines["messageMediaPlumaTrack"]),
+                         "  export type messageMediaPlumaTrack = {\n    _: 'messageMediaPlumaTrack',\n    flags?: number,\n"
+                         "    track: PlumaMusicTrack,\n    start_ts?: number\n  };")
+        self.assertIn("    pFlags: Partial<{\n      synced?: true,\n    }>,\n    lines: Array<PlumaMusicLyricsLine>\n",
+                      patch._ts_constructor("plumaMusic.lyrics", lines["plumaMusic.lyrics"]))
+        self.assertEqual(patch._ts_type("Vector<long>"), "Array<string | number>")
+        self.assertEqual(patch._ts_type("plumaMusic.Home"), "PlumaMusicHome")
+        with self.assertRaisesRegex(patch.PatchError, "no TypeScript type"):
+            patch._ts_type("int128")
+
+    def test_capability_is_gated(self):
+        # Until the app shows the section's media (task 156 raises it) the build declares nothing.
+        source = (ROOT / "music/web/schema.ts").read_text(encoding="utf-8")
+        self.assertEqual(patch.music_capability(source), 0)
+        raised = source.replace("MUSIC_CAPABILITY: number = 0;", "MUSIC_CAPABILITY: number = 1;")
+        self.assertEqual(patch.music_capability(raised), 1)
+        with self.assertRaisesRegex(patch.PatchError, "MUSIC_CAPABILITY 2, music/pluma_own.tl has"):
+            patch.music_capability(source.replace("MUSIC_CAPABILITY: number = 0;", "MUSIC_CAPABILITY: number = 2;"))
+        with self.assertRaisesRegex(patch.PatchError, "0 definitions"):
+            patch.music_capability("")
+        if not os.environ.get("CI") and not node_strips_types():
+            self.skipTest("no Node.js that strips types (22.6 or later)")
+        for text, params in ((source, []), (raised, [{"_": "jsonObjectValue", "key": "pluma_music",
+                                                      "value": {"_": "jsonNumber", "value": 1}}])):
+            with self.subTest(params=params), tempfile.TemporaryDirectory() as d:
+                ts = pathlib.Path(d) / "schema.ts"
+                ts.write_text(text, encoding="utf-8")
+                run = subprocess.run(["node", "--experimental-strip-types", "--no-warnings", "--input-type=module", "-e",
+                                      f"import({json.dumps(ts.as_uri())}).then((m) => console.log(JSON.stringify(m.getMusicInitParams())))"],
+                                     capture_output=True, text=True)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertEqual(json.loads(run.stdout), params)
 
 
 if __name__ == "__main__":

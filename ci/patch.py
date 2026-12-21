@@ -2009,6 +2009,7 @@ def patch(tree, c):
 
     # The sources and the strings of the Music section.
     music(tree)
+    music_schema(tree)
 
 
 def verify(tree, c):
@@ -2158,6 +2159,7 @@ def verify(tree, c):
     verify_strings(sources)
     verify_mention_all(sources)
     verify_music(tree, sources)
+    verify_music_schema(sources)
 
 
 
@@ -5419,8 +5421,10 @@ CDN_HTTPS_EDITS = (
      "            lang_code: initConnectionParams.langCode,\n"
      "            query: (serializer: TLSerialization) => {\n",
      "            lang_code: initConnectionParams.langCode,\n"
-     "            // pluma: this client takes large files from the server's HTTPS CDN (cdnHttps.ts).\n"
-     "            params: {_: 'jsonObject', value: [{_: 'jsonObjectValue', key: 'pluma_cdn', value: {_: 'jsonNumber', value: 1}}]},\n"
+     "            // pluma: this client takes large files from the server's HTTPS CDN (cdnHttps.ts), and says which\n"
+     "            // schema of the Music section it shows (plumaMusic/schema.ts).\n"
+     "            params: {_: 'jsonObject', value: [{_: 'jsonObjectValue', key: 'pluma_cdn', value: {_: 'jsonNumber', value: 1}}, "
+     "...getMusicInitParams()]},\n"
      "            query: (serializer: TLSerialization) => {\n"),
 )
 
@@ -7803,6 +7807,272 @@ def verify_music(tree, sources):
         if lang.count(f"  '{key}': ") != 1 or music_lang_entry(key, text["en"]) not in lang:
             raise PatchError(f"{MUSIC_LANG}: {key} is not there once with its English")
     verify_music_typecheck(tree)
+
+
+# --- The Music section's schema --------------------------------------------------
+# Task 143 of the server repository (ADR 0077, sections 6 and 8). The section has
+# constructors and methods of its own, which no layer of Telegram has:
+# music/pluma_own.tl is the server's file of them (tools/tllayergen/schema), kept
+# here as it is. The edits (lines of the pinned tweb):
+# - schema.ts, which the serializer and the deserializer read (tl_utils.ts), gets
+#   the lines as upstream's src/scripts/format_schema.js writes them, and layer.d.ts
+#   their types as its generate_mtproto_types.js does; ci/patch_test.py runs that
+#   generator and compares. The layer stays Telegram's.
+# - networker.ts sends initConnection from one place, wrapApiCall (419-446), for
+#   every worker, account, datacenter and kind of connection (client, upload,
+#   download, a temporary key's own), and each networker starts with its connection
+#   not inited (192, 423): every run says its params anew. The edit of the HTTPS CDN
+#   above has them, getMusicInitParams of music/web/schema.ts among them:
+#   MUSIC_CAPABILITY, or nothing while it is 0, a build that cannot show the
+#   section's media.
+# - Between runs tweb keeps no history, only the chats with their last messages
+#   (dialogs.ts 1208, 283-318), and a hidden message is kept as an unsupported one.
+#   loadState.ts compares the capability the state was kept with, and when it is
+#   another one it drops the kept chats, which are then loaded from the server: the
+#   same steps as upstream's own for a build before 677 (218-223). The state's
+#   key starts with 0, what every build before the section knew.
+# No edit draws the section's media: until their bubbles come (task 150) upstream
+# draws a media it does not know as a message that is not supported, in a bubble
+# (bubbles.ts 12310-12331) and in the list of chats (messageForReply.ts, default),
+# while the message keeps it.
+MUSIC_SCHEMA = music_catalog.ROOT / "music" / "pluma_own.tl"
+MUSIC_SCHEMA_TS = f"{MUSIC_DIR}/schema.ts"
+MUSIC_CAPABILITY = re.compile(r"(?m)^export const MUSIC_CAPABILITY: number = (\d+);$")
+SCHEMA_TS = "src/lib/mtproto/schema.ts"
+LAYER_TS = "src/layer.d.ts"
+LOAD_STATE = "src/lib/appManagers/utils/state/loadState.ts"
+STATE_TS = "src/config/state.ts"
+MUSIC_LINE = re.compile(r"([\w.]+)#([0-9a-f]{8})((?: \w+:[\w.<>?#]+)*) = ([\w.<>]+);")
+MUSIC_SCHEMA_EDITS = (
+    (NETWORKER,
+     "import Schema from '@lib/mtproto/schema';\n",
+     "import Schema from '@lib/mtproto/schema';\n"
+     "import {getMusicInitParams} from '@components/plumaMusic/schema'; // pluma\n"),
+    (STATE_TS,
+     "export type State = {\n",
+     "export type State = {\n"
+     "  // pluma: the version of the Music section's schema the state was kept with (loadState.ts)\n"
+     "  plumaMusicSchema: number,\n"),
+    (STATE_TS,
+     "export const STATE_INIT: State = {\n",
+     "export const STATE_INIT: State = {\n"
+     "  plumaMusicSchema: 0, // pluma: of a build before the Music section\n"),
+    (LOAD_STATE,
+     "import AppStorage from '@lib/storage';\n",
+     "import AppStorage from '@lib/storage';\n"
+     "import {MUSIC_CAPABILITY} from '@components/plumaMusic/schema'; // pluma\n"),
+    (LOAD_STATE,
+     "    if(compareVersion(writer.state.version, STATE_VERSION) !== 0) {\n",
+     "    // pluma: another version of the Music section's schema than the one the chats were kept with: the last\n"
+     "    // message of a chat may be one the server hid from that build, so the chats are loaded anew, once\n"
+     "    if(writer.state.plumaMusicSchema !== MUSIC_CAPABILITY) {\n"
+     "      writer.resetStorages.set('dialogs', []);\n"
+     "      writer.push('allDialogsLoaded', copy(STATE_INIT.allDialogsLoaded));\n"
+     "      writer.push('pinnedOrders', copy(STATE_INIT.pinnedOrders));\n"
+     "      writer.push('plumaMusicSchema', MUSIC_CAPABILITY);\n"
+     "    }\n\n"
+     "    if(compareVersion(writer.state.version, STATE_VERSION) !== 0) {\n"),
+)
+# What the section relies on in upstream: how a media it does not know is drawn,
+# and the last message of a chat as it is kept.
+MUSIC_SCHEMA_USES = (
+    ("src/components/chat/bubbles.ts",
+     "          context.mediaRequiresMessageDiv = true;\n"
+     "          messageDiv.replaceChildren(i18n(UNSUPPORTED_LANG_PACK_KEY));\n"),
+    ("src/components/wrappers/messageForReply.ts",
+     "          addPart(UNSUPPORTED_LANG_PACK_KEY);\n          options.text = '';\n"),
+    ("src/lib/storages/dialogs.ts", "        this.appMessagesManager.saveMessages([dialog.topMessage]);\n"),
+    (NETWORKER, "    if(!this.connectionInited) { // this will call once for each new session\n"),
+)
+_TL_TYPES = {"#": "number", "int": "number", "long": "string | number", "string": "string", "Bool": "boolean"}
+
+
+def music_schema_lines(text=None):
+    """(constructors, methods) of music/pluma_own.tl, each a list of
+    (name, id, [(field, type)], result)."""
+    out = ([], [])
+    methods = False
+    for line in (MUSIC_SCHEMA.read_text(encoding="utf-8") if text is None else text).splitlines():
+        if line == "---functions---":
+            methods = True
+        elif line and not line.startswith("//"):
+            m = MUSIC_LINE.fullmatch(line)
+            if not m:
+                raise PatchError(f"music/pluma_own.tl: cannot read {line[:80]!r}")
+            out[methods].append((m.group(1), int(m.group(2), 16),
+                                 [tuple(f.split(":", 1)) for f in m.group(3).split()], m.group(4)))
+    if not out[0] or not out[1]:
+        raise PatchError("music/pluma_own.tl: not constructors and then methods")
+    return out
+
+
+def music_schema_json(kind, lines):
+    """The lines as schema.ts has them: compact JSON, the ids as signed numbers."""
+    return "".join("," + json.dumps({"id": number - (1 << 32) if number >= 1 << 31 else number, kind: name,
+                                     "params": [{"name": n, "type": t} for n, t in fields], "type": result},
+                                    separators=(",", ":"))
+                   for name, number, fields, result in lines)
+
+
+def _ts_name(name, capital):
+    """A TL name as generate_mtproto_types.js writes it (camelizeName)."""
+    if "." in name and capital:
+        name = name[0].upper() + name[1:]
+    return re.sub(r"\..", lambda m: m.group(0)[1].upper(), name)
+
+
+def _ts_type(kind):
+    """A TL type as generate_mtproto_types.js writes it (processParamType)."""
+    kind = kind.partition("?")[2] or kind
+    if kind.startswith("Vector<"):
+        return f"Array<{_ts_type(kind[7:-1])}>"
+    if kind in _TL_TYPES:
+        return _TL_TYPES[kind]
+    if not re.fullmatch(r"(?:[a-z]\w*\.)?[A-Z]\w*", kind):
+        raise PatchError(f"music/pluma_own.tl: no TypeScript type for {kind!r}")
+    return _ts_name(kind, True)
+
+
+def _ts_fields(fields, indent, flags):
+    """The fields of a constructor, whose true ones go to pFlags (flags), or
+    of a method."""
+    out, true = [], []
+    for name, kind in fields:
+        optional = "?" if "?" in kind or name == "flags" else ""
+        if flags and kind.endswith("?true"):
+            if not true:
+                out.append(true)
+            true.append(f"{indent}  {name}?: true")
+        else:
+            out.append(f"{indent}{name}{optional}: {'boolean' if kind.endswith('?true') else _ts_type(kind)}")
+    return [f"{indent}pFlags: Partial<{{\n" + "".join(f"{f},\n" for f in x) + f"{indent}}}>" if x is true else x for x in out]
+
+
+def _ts_constructor(name, fields):
+    lines = [f"    _: '{name}'", *_ts_fields(fields, "    ", True)]
+    return f"  export type {_ts_name(name, False)} = {{\n" + ",\n".join(lines) + "\n  };"
+
+
+def music_layer(text):
+    """layer.d.ts with the section's types: its own, and its constructors in
+    the types of Telegram they join."""
+    constructors, methods = music_schema_lines()
+    types = {}
+    for name, _, fields, result in constructors:
+        types.setdefault(result, []).append((name, fields))
+    own = []
+    for result, found in types.items():
+        ts = _ts_name(result, True)
+        union = " | ".join(f"{ts}.{_ts_name(name, False)}" for name, _ in found)
+        bodies = "\n\n".join(_ts_constructor(name, fields) for name, fields in found)
+        head = re.search(rf"(?m)^export type {ts} = [^;\n]*(?=;$)", text)
+        if not head:
+            own.append(f"/** pluma: the Music section, music/pluma_own.tl of pluma-web */\nexport type {ts} = {union};\n\n"
+                       f"export namespace {ts} {{\n{bodies}\n}}\n\n")
+            continue
+        if "Pluma" in ts:
+            raise PatchError(f"{LAYER_TS}: upstream has the type {ts}")
+        text = f"{text[:head.end()]} | {union}{text[head.end():]}"
+        start = text.find(f"\nexport namespace {ts} {{\n", head.end())
+        end = text.find("\n}\n", start)
+        if start < 0 or end < 0:
+            raise PatchError(f"{LAYER_TS}: no namespace {ts}")
+        text = f"{text[:end]}\n\n{bodies}{text[end:]}"
+    requests = []
+    for name, _, fields, _ in methods:
+        requests.append(f"export type {_ts_name(name, True)} = {{\n" + ",\n".join(_ts_fields(fields, "  ", False)) + "\n};\n\n")
+    # The two maps, before which the types go and at whose end the names do.
+    for interface, before, entries in (
+        ("ConstructorDeclMap", own,
+         [f"  '{name}': {_ts_name(result, True)}.{_ts_name(name, False)},\n" for name, _, _, result in constructors]),
+        ("MethodDeclMap", requests,
+         [f"  '{name}': {{req: {_ts_name(name, True)}, res: {_ts_type(result)}}},\n" for name, _, _, result in methods]),
+    ):
+        head = f"export interface {interface} {{\n"
+        if text.count(head) != 1:
+            raise PatchError(f"{LAYER_TS}: {text.count(head)} interfaces {interface}, expected 1")
+        start = text.index(head)
+        end = text.index("\n}\n", start) + 1
+        text = text[:start] + "".join(before) + text[start:end] + "".join(entries) + text[end:]
+    return text
+
+
+def schema_json(text):
+    """(start, end, the schema) of the default export of schema.ts."""
+    found = re.search(r"(?m)^export default (\{.+\})(?= as )", text)
+    if not found:
+        raise PatchError(f"{SCHEMA_TS}: no schema; upstream changed the file")
+    return found.start(1), found.end(1), json.loads(found.group(1))
+
+
+def music_capability(text):
+    """The version of the capability the catalog declares; 0 is none."""
+    found = MUSIC_CAPABILITY.findall(text)
+    if len(found) != 1:
+        raise PatchError(f"{MUSIC_SCHEMA_TS}: {len(found)} definitions of MUSIC_CAPABILITY")
+    version = int(found[0])
+    known = [int(v) for v in re.findall(r"(?m)^// capability: music (\d+)$", MUSIC_SCHEMA.read_text(encoding="utf-8"))]
+    if version > max(known, default=0):
+        raise PatchError(f"{MUSIC_SCHEMA_TS}: MUSIC_CAPABILITY {version}, music/pluma_own.tl has {known}")
+    return version
+
+
+def music_schema(tree):
+    constructors, methods = music_schema_lines()
+    text = tree.read(SCHEMA_TS)
+    start, end, schema = schema_json(text)
+    taken = {x["id"] % (1 << 32) for part in ("MTProto", "API") for kind in ("constructors", "methods")
+             for x in schema[part][kind]}
+    names = {x[key] for part in ("MTProto", "API") for kind, key in (("constructors", "predicate"), ("methods", "method"))
+             for x in schema[part][kind]}
+    for name, number, _, _ in constructors + methods:
+        if name in names or number in taken:
+            raise PatchError(f"{SCHEMA_TS}: upstream has {name} or its id {number:08x}")
+    api = text.index('"API":{"constructors":[', start)
+    functions = text.index('],"methods":[', api)
+    close = text.index(']},"layer":', functions)
+    text = (text[:functions] + music_schema_json("predicate", constructors) + text[functions:close]
+            + music_schema_json("method", methods) + text[close:])
+    tree.write(SCHEMA_TS, text)
+    tree.write(LAYER_TS, music_layer(tree.read(LAYER_TS)))
+    for rel, use in MUSIC_SCHEMA_USES:
+        tree.expect(rel, use)
+    for rel, old, new in MUSIC_SCHEMA_EDITS:
+        tree.replace(rel, old, new)
+
+
+def verify_music_schema(sources):
+    constructors, methods = music_schema_lines()
+    _, _, schema = schema_json(sources[SCHEMA_TS])
+    for kind, key, lines in (("constructors", "predicate", constructors), ("methods", "method", methods)):
+        found = [(x[key], x["id"] % (1 << 32), [(p["name"], p["type"]) for p in x["params"]], x["type"])
+                 for x in schema["API"][kind] if re.search("(?i)pluma", x[key])]
+        if found != lines:
+            raise PatchError(f"{SCHEMA_TS}: the {kind} of the Music section are not those of music/pluma_own.tl")
+        ids = [x["id"] for x in schema["API"][kind]]
+        if len(set(ids)) != len(ids):
+            raise PatchError(f"{SCHEMA_TS}: two {kind} of one id")
+    for name, _, _, result in constructors:
+        if sources[LAYER_TS].count(f"\n  '{name}': {_ts_name(result, True)}.{_ts_name(name, False)},\n") != 1:
+            raise PatchError(f"{LAYER_TS}: {name} is not there once")
+    for name, _, _, _ in methods:
+        if sources[LAYER_TS].count(f"\n  '{name}': {{req: ") != 1:
+            raise PatchError(f"{LAYER_TS}: {name} is not there once")
+    for rel, old, new in MUSIC_SCHEMA_EDITS:
+        if sources[rel].count(new) != 1 or sources[rel].count(old) != new.count(old):
+            raise PatchError(f"{rel}: the schema of the Music section, {new.strip().splitlines()[-1].strip()!r}, is not there")
+    for rel, use in MUSIC_SCHEMA_USES:
+        if sources[rel].count(use) != 1:
+            raise PatchError(f"{rel}: {use.strip()!r} is not there; the Music section's media rely on it")
+    music_capability(sources[MUSIC_SCHEMA_TS])
+    # One initConnection, with the capability in its params; the param in the catalog alone.
+    sent = {rel: n for rel, text in sources.items() if (n := text.count("storeMethod('initConnection'"))}
+    if sent != {NETWORKER: 1} or sources[NETWORKER].count("...getMusicInitParams()]},\n") != 1:
+        raise PatchError(f"{NETWORKER}: initConnection is sent from {sent or 'nowhere'}, "
+                         "expected here once with the Music section's capability")
+    said = {rel: n for rel, text in sources.items() if (n := text.count("key: 'pluma_music'"))}
+    if said != {MUSIC_SCHEMA_TS: 1}:
+        raise PatchError(f"pluma_music is said in {said or 'no file'}, expected {MUSIC_SCHEMA_TS} once")
 
 
 def main(argv=None):
