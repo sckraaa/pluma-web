@@ -125,7 +125,7 @@ export default function LibraryList() {
         <Match when={part === 'tracks' || part === 'history'}>
           <Show when={part === 'tracks'}>
             {/* a playlist of its own in the left column has the head of one */}
-            <div class={classNames(styles.head, styles.favorite)}>
+            <div class={styles.head}>
               <FavoriteCover class={styles.headCover} />
               <div class={styles.headInfo}>
                 <h1 class={styles.headTitle}>{i18n('Pluma.Music.FavoriteTracks')}</h1>
