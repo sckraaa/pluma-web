@@ -1269,6 +1269,11 @@ class UpstreamTest(unittest.TestCase):
         self.assertIn("      <Show when={isMusicShown(useAppConfig())}>\n", strip)
         self.assertIn("      if(isMusicMid(details.message.mid)) this.musicListenTracker.finish();\n",
                       tree.read("src/components/appMediaPlaybackController.ts"))
+        # A chat opened from anywhere closes the section of a wide window, which lies over the chats.
+        im = tree.read("src/lib/appImManager.ts")
+        opened = im[im.index("  public async setInnerPeer("):]
+        self.assertLess(opened.index("    leaveForChat(); // pluma"), opened.index("    // * reuse current chat\n"))
+        self.assertEqual(im.count("coversChats()"), 3)
         # Another door, or a gate that is not both, is refused.
         for rel, old, new, error in (
             ("src/components/plumaMusic/schema.ts", "  return capability > 0 && !!(appConfig as ",

@@ -1,4 +1,4 @@
-import {JSX, Show} from 'solid-js';
+import {For, JSX, Show} from 'solid-js';
 import {ButtonIconTsx} from '@components/buttonIconTsx';
 import {IconTsx} from '@components/iconTsx';
 import {PreloaderTsx} from '@components/putPreloader';
@@ -6,6 +6,7 @@ import Row from '@components/rowTsx';
 import I18n, {i18n, LangPackKey} from '@lib/langPack';
 import classNames from '@helpers/string/classNames';
 import toHHMMSS from '@helpers/string/toHHMMSS';
+import {ArtistCard} from '@components/plumaMusic/cards';
 import {DownloadMark, Heart} from '@components/plumaMusic/controls';
 import Cover from '@components/plumaMusic/cover';
 import {downloadOf, toggleDownload} from '@components/plumaMusic/downloaded';
@@ -14,6 +15,7 @@ import {Colors, getColorsOf} from '@components/plumaMusic/palette';
 import player from '@components/plumaMusic/player';
 import type {PlayOptions} from '@components/plumaMusic/playerCore';
 import {TAB_INDEX, useMusicNavigation} from '@components/plumaMusic/screen';
+import {isWide} from '@components/plumaMusic/shell';
 import type {Artist, DownloadStatus, Track} from '@components/plumaMusic/types';
 import type {Photo} from '@layer';
 import styles from '@components/plumaMusic/music.module.scss';
@@ -46,20 +48,32 @@ const DOWNLOAD_KEYS: Record<DownloadStatus['state'], LangPackKey> = {
   failed: 'Pluma.Music.DownloadFailed'
 };
 
+/** The names of the columns over a list of tracks, in a wide window */
+export function TrackHead(props: {noCover?: boolean, noAlbum?: boolean}) {
+  return (
+    <div class={classNames(styles.trackHead, props.noCover && styles.trackHeadBare)} aria-hidden="true">
+      <span class={styles.colNumber}>№</span>
+      <span class={styles.trackHeadTitle}>{i18n('Pluma.Music.ColumnTitle')}</span>
+      <Show when={!props.noAlbum}><span class={styles.colAlbum}>{i18n('Pluma.Music.Album')}</span></Show>
+      <span class={styles.colTime}>{i18n('Pluma.Music.ColumnDuration')}</span>
+    </div>
+  );
+}
+
 /** A track of a list. A press plays the list from it; on the current track it pauses and goes on. */
 export function TrackRow(props: {
   track: Track,
   tracks: Track[],
   index: number,
   playOptions?: PlayOptions,
-  /** On the page of an album: no column for it, and none for a performer who is the album's */
+  /** On the page of an album: no column for it */
   noAlbum?: boolean,
   /** In a shelf, which is narrow in any window */
   compact?: boolean,
   /** Its place, in a chart or on an album */
   place?: number,
   noCover?: boolean,
-  /** In place of the performer; empty where the page has said it */
+  /** In place of the performer; empty where the page has said it. The album has a column of its own in a wide window */
   subtitle?: string,
   onRemove?: () => void,
   onPlay?: () => void,
@@ -106,17 +120,15 @@ export function TrackRow(props: {
         <span class={styles.rowTitleText} dir="auto">{props.track.title}</span>
         <Show when={props.track.pFlags.explicit}><ExplicitBadge /></Show>
       </Row.Title>
-      <Row.Subtitle class={classNames(styles.rowTitleText, styles.trackSubtitle)}>
+      <Row.Subtitle class={classNames(styles.rowTitleText, canPlay() && props.subtitle === props.track.album && styles.trackSubtitle)}>
         <Show when={canPlay()} fallback={i18n('Pluma.Music.TrackUnavailable')}>
           {props.subtitle ?? props.track.performer}
         </Show>
       </Row.Subtitle>
       <Row.RightContent class={styles.rowRight}>
-        {/* the columns of a wide window; a narrow one has the performer under the title alone */}
+        {/* the columns of a wide window */}
         <Show when={!props.compact}>
-          <span class={styles.colPerformer} dir="auto">
-            {canPlay() ? !(props.noAlbum && props.subtitle === '') && props.track.performer : i18n('Pluma.Music.TrackUnavailable')}
-          </span>
+          <Show when={!props.noCover}><span class={styles.colNumber}>{props.index + 1}</span></Show>
           <Show when={!props.noAlbum}><span class={styles.colAlbum} dir="auto">{props.track.album}</span></Show>
           <span class={styles.colTime}>{props.track.duration ? toHHMMSS(props.track.duration) : ''}</span>
         </Show>
@@ -174,6 +186,20 @@ export function EntityRow(props: {
       <Show when={props.subtitle}><Row.Subtitle class={styles.rowTitleText}>{props.subtitle}</Row.Subtitle></Show>
       <Row.RightContent class={styles.rowRight}><IconTsx icon="next" class={styles.chevron} /></Row.RightContent>
     </Row>
+  );
+}
+
+/** All of a list of artists: rows, or circles where there is room for them */
+export function Artists(props: {list: Artist[], onUse?: () => void}) {
+  return (
+    <Show
+      when={isWide()}
+      fallback={<For each={props.list}>{(artist) => <ArtistRow artist={artist} onClick={props.onUse} />}</For>}
+    >
+      <div class={styles.grid}>
+        <For each={props.list}>{(artist, index) => <ArtistCard artist={artist} place={index()} wide onClick={props.onUse} />}</For>
+      </div>
+    </Show>
   );
 }
 

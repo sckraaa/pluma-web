@@ -1,19 +1,20 @@
-import {createEffect, createMemo, createSignal, For, Match, on, onCleanup, onMount, Show, Switch} from 'solid-js';
+import {createEffect, createMemo, createSignal, For, Match, on, onCleanup, onMount, Show, Switch, untrack} from 'solid-js';
 import {ChipTab, ChipTabs} from '@components/chipTabs';
 import {IconTsx} from '@components/iconTsx';
-import InputSearch from '@components/inputSearch';
 import Row from '@components/rowTsx';
 import {canFocus} from '@helpers/dom/canFocus';
 import {i18n} from '@lib/langPack';
 import {logger} from '@lib/logger';
 import rootScope from '@lib/rootScope';
 import {useAppState} from '@stores/appState';
-import {AlbumCard, Shelf, ShelfTitle} from '@components/plumaMusic/cards';
+import {AlbumCard, ArtistCard, PlaylistCard, Shelf, ShelfTitle} from '@components/plumaMusic/cards';
 import {readHome} from '@components/plumaMusic/homeModel';
 import {createPaged, createLoad, Page} from '@components/plumaMusic/loading';
 import {getColorsAt} from '@components/plumaMusic/palette';
-import {ArtistRow, EntityRow, TrackRow} from '@components/plumaMusic/rows';
+import {ArtistRow, Artists, EntityRow, TrackHead, TrackRow} from '@components/plumaMusic/rows';
 import {LoadError, Loading, Placeholder, TextButton, TAB_INDEX, useMusicNavigation} from '@components/plumaMusic/screen';
+import {isQueryChosen, isWide, query, Scope, scope, setQuery, setQueryChosen, setScope} from '@components/plumaMusic/shell';
+import {createSearchField} from '@components/plumaMusic/side';
 import type {Album, Artist, MusicFilter, MusicItems, Section, Track} from '@components/plumaMusic/types';
 import styles from '@components/plumaMusic/music.module.scss';
 
@@ -23,7 +24,6 @@ const SHOWN_TRACKS = 6;
 const SHOWN_ARTISTS = 3;
 const SUGGESTIONS = 4;
 
-type Scope = Extract<MusicFilter, 'all' | 'tracks' | 'albums' | 'artists'>;
 const SCOPES: Record<Scope, LangKey> = {
   all: 'Pluma.Music.All',
   tracks: 'Pluma.Music.Tracks',
@@ -33,7 +33,7 @@ const SCOPES: Record<Scope, LangKey> = {
 type LangKey = Parameters<typeof i18n>[0];
 
 /** What was searched for, kept with the account on this device */
-function useRecentSearches() {
+export function useRecentSearches() {
   const [state, setState] = useAppState();
   const list = () => state.plumaMusicSearches ?? [];
   return {
@@ -48,40 +48,27 @@ function useRecentSearches() {
 }
 
 /** The search of the section: suggestions while typing, results by kind, what was searched before */
-export default function Search(props: {sections: Section[], scrollElement: HTMLElement, visible: boolean, onSelectScope?: () => void}) {
+export default function Search(props: {sections: Section[], scrollElement: HTMLElement, visible: boolean}) {
   const recent = useRecentSearches();
-  const [query, setQuery] = createSignal('');
-  /** The query was chosen, not still being typed: nothing is suggested for it */
-  const [chosen, setChosen] = createSignal(false);
-  const [scope, setScope] = createSignal<Scope>('all');
   const text = () => query().trim();
-
-  const input = new InputSearch({
-    placeholder: 'Pluma.Music.SearchHint',
-    onChange: (value) => {
-      setChosen(false);
-      setQuery(value);
-    },
-    onEnter: () => choose(input.input.value)
-  });
-  onCleanup(() => input.remove());
 
   const remember = () => text() && recent.add(text());
   const choose = (value: string) => {
-    if(input.input.value !== value) input.inputField.setValueSilently(value);
     setQuery(value);
-    setChosen(true);
+    setQueryChosen(true);
     remember();
   };
+  const input = createSearchField('Pluma.Music.SearchHint', choose);
 
   createEffect(on(() => props.visible, (visible) => {
-    if(visible && canFocus(true)) input.input.focus();
+    // * a wide window has its field in the left column
+    if(visible && !untrack(isWide) && canFocus(true)) input.input.focus();
   }));
 
   // * another query starts from everything found
   createEffect(on(text, () => setScope('all'), {defer: true}));
 
-  const suggestions = createSuggestions(() => chosen() ? '' : text());
+  const suggestions = createSuggestions(() => isQueryChosen() ? '' : text());
 
   return (
     <>
@@ -99,9 +86,11 @@ export default function Search(props: {sections: Section[], scrollElement: HTMLE
           <For each={Object.keys(SCOPES) as Scope[]}>{(name) => <ChipTab value={name}>{i18n(SCOPES[name])}</ChipTab>}</For>
         </ChipTabs>
         <Show when={scope() === 'all'}>
-          <For each={suggestions()}>{(suggestion) => (
-            <QueryRow icon="search" text={suggestion} onClick={() => choose(suggestion)} />
-          )}</For>
+          <div class={styles.queries}>
+            <For each={suggestions()}>{(suggestion) => (
+              <QueryRow icon="search" text={suggestion} onClick={() => choose(suggestion)} />
+            )}</For>
+          </div>
         </Show>
         <Show keyed when={text()}>
           {(q) => (
@@ -163,7 +152,9 @@ function Recent(props: {list: string[], onChoose: (query: string) => void, onCle
   return (
     <Show when={props.list.length}>
       <ShelfTitle title="Pluma.Music.RecentSearches" right={<TextButton text="Clear" onClick={props.onClear} />} />
-      <For each={props.list}>{(query) => <QueryRow icon="recent" text={query} onClick={() => props.onChoose(query)} />}</For>
+      <div class={styles.queries}>
+        <For each={props.list}>{(query) => <QueryRow icon="recent" text={query} onClick={() => props.onChoose(query)} />}</For>
+      </div>
     </Show>
   );
 }
@@ -232,11 +223,22 @@ function Found(props: {q: string, onUse: () => void, onScope: (scope: Scope) => 
     >
       <Show when={isEmpty()}><NothingFound /></Show>
       <Show when={found.data().artists.length}>
-        <ShelfTitle
-          title="Pluma.Music.Artists"
-          onOpen={found.data().artists.length > SHOWN_ARTISTS ? () => props.onScope('artists') : undefined}
-        />
-        <For each={found.data().artists.slice(0, SHOWN_ARTISTS)}>{(artist) => <ArtistRow artist={artist} onClick={props.onUse} />}</For>
+        <Show
+          when={isWide()}
+          fallback={
+            <>
+              <ShelfTitle
+                title="Pluma.Music.Artists"
+                onOpen={found.data().artists.length > SHOWN_ARTISTS ? () => props.onScope('artists') : undefined}
+              />
+              <For each={found.data().artists.slice(0, SHOWN_ARTISTS)}>{(artist) => <ArtistRow artist={artist} onClick={props.onUse} />}</For>
+            </>
+          }
+        >
+          <Shelf title="Pluma.Music.Artists" onOpen={() => props.onScope('artists')}>
+            <For each={found.data().artists}>{(artist, index) => <ArtistCard artist={artist} place={index()} onClick={props.onUse} />}</For>
+          </Shelf>
+        </Show>
       </Show>
       <Show when={found.data().albums.length}>
         <Shelf title="Pluma.Music.Albums" onOpen={() => props.onScope('albums')}>
@@ -244,22 +246,34 @@ function Found(props: {q: string, onUse: () => void, onScope: (scope: Scope) => 
         </Shelf>
       </Show>
       <Show when={found.data().playlists.length}>
-        <ShelfTitle title="Pluma.Music.Playlists" />
-        <For each={found.data().playlists}>{(playlist, index) => (
-          <EntityRow
-            title={playlist.title}
-            subtitle={i18n('Pluma.Music.Playlist')}
-            photo={playlist.cover}
-            colors={getColorsAt('playlists', index())}
-            onClick={() => navigation.openCollection({type: 'playlist', playlist})}
-          />
-        )}</For>
+        <Show
+          when={isWide()}
+          fallback={
+            <>
+              <ShelfTitle title="Pluma.Music.Playlists" />
+              <For each={found.data().playlists}>{(playlist, index) => (
+                <EntityRow
+                  title={playlist.title}
+                  subtitle={i18n('Pluma.Music.Playlist')}
+                  photo={playlist.cover}
+                  colors={getColorsAt('playlists', index())}
+                  onClick={() => navigation.openCollection({type: 'playlist', playlist})}
+                />
+              )}</For>
+            </>
+          }
+        >
+          <Shelf title="Pluma.Music.Playlists">
+            <For each={found.data().playlists}>{(playlist, index) => <PlaylistCard playlist={playlist} place={index()} />}</For>
+          </Shelf>
+        </Show>
       </Show>
       <Show when={found.data().tracks.length}>
         <ShelfTitle
           title="Pluma.Music.Tracks"
           onOpen={found.data().tracks.length > SHOWN_TRACKS ? () => props.onScope('tracks') : undefined}
         />
+        <TrackHead />
         <For each={found.data().tracks.slice(0, SHOWN_TRACKS)}>{(track, index) => (
           <TrackRow track={track} tracks={found.data().tracks} index={index()} onPlay={props.onUse} />
         )}</For>
@@ -298,6 +312,7 @@ function FoundTracks(props: FoundProps) {
   const {found, state} = createFound<Track>(props, 'tracks', ({tracks}) => tracks);
   return (
     <>
+      <Show when={found.items().length}><TrackHead /></Show>
       <For each={found.items()}>{(track, index) => (
         <TrackRow track={track} tracks={found.items()} index={index()} onPlay={props.onUse} />
       )}</For>
@@ -322,7 +337,7 @@ function FoundArtists(props: FoundProps) {
   const {found, state} = createFound<Artist>(props, 'artists', ({artists}) => artists);
   return (
     <>
-      <For each={found.items()}>{(artist) => <ArtistRow artist={artist} onClick={props.onUse} />}</For>
+      <Artists list={found.items()} onUse={props.onUse} />
       {state()}
     </>
   );

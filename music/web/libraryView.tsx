@@ -31,16 +31,18 @@ export default function Library(props: {onSearch: () => void}) {
 
   return (
     <>
-      <For each={PARTS}>{([part, icon]) => (
-        <Row class={styles.part} clickable={() => navigation.openLibrary(part)}>
-          <Row.Icon icon={icon} noBackground class={styles.partIcon} />
-          <Row.Title class={styles.partTitle}>{i18n(LIBRARY_TITLES[part])}</Row.Title>
+      <div class={styles.parts}>
+        <For each={PARTS}>{([part, icon]) => (
+          <Row class={styles.part} clickable={() => navigation.openLibrary(part)}>
+            <Row.Icon icon={icon} noBackground class={styles.partIcon} />
+            <Row.Title class={styles.partTitle}>{i18n(LIBRARY_TITLES[part])}</Row.Title>
+          </Row>
+        )}</For>
+        <Row class={styles.part} clickable={() => navigation.openDownloads()}>
+          <Row.Icon icon="download" noBackground class={styles.partIcon} />
+          <Row.Title class={styles.partTitle}>{i18n('Pluma.Music.Downloaded')}</Row.Title>
         </Row>
-      )}</For>
-      <Row class={styles.part} clickable={() => navigation.openDownloads()}>
-        <Row.Icon icon="download" noBackground class={styles.partIcon} />
-        <Row.Title class={styles.partTitle}>{i18n('Pluma.Music.Downloaded')}</Row.Title>
-      </Row>
+      </div>
       <Show
         when={added.data()}
         fallback={

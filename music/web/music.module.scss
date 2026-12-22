@@ -20,7 +20,7 @@ $bar-height: 3.5rem;
 .switcher {
   flex: 1 1 auto;
   min-width: 0;
-  padding-inline-start: .5rem;
+  padding-inline-start: .25rem;
 }
 
 .switch {
@@ -33,7 +33,7 @@ $bar-height: 3.5rem;
 
 .switchItem {
   height: 1.875rem;
-  padding: 0 .875rem;
+  padding: 0 .5625rem;
   border-radius: 1rem;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -50,8 +50,23 @@ $bar-height: 3.5rem;
 
 .profile {
   flex: 0 0 auto;
+  order: 1;
   margin-inline: .25rem .5rem;
   border-radius: 50%;
+}
+
+// what only a wide window has, and what only a narrow one
+.bigTitle,
+.trackHead,
+.colNumber {
+  display: none;
+}
+
+.sidePlace {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
 }
 
 // --- Covers ---
@@ -279,7 +294,6 @@ $bar-height: 3.5rem;
   color: var(--secondary-text-color);
 }
 
-.colPerformer,
 .colAlbum,
 .colTime {
   display: none;
@@ -432,6 +446,10 @@ $bar-height: 3.5rem;
 .cardCircle {
   width: 7rem;
   text-align: center;
+}
+
+.cardCircle .cardSubtitle {
+  display: none;
 }
 
 .cardWide {
@@ -642,6 +660,20 @@ $bar-height: 3.5rem;
 
 .pickHeart {
   color: rgba(0, 0, 0, .8) !important;
+}
+
+.favoriteCover {
+  background: linear-gradient(135deg, #6fa4ff, #8b6bff);
+}
+
+.newCover {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1;
+  font-size: 2.5rem;
+  color: var(--primary-color);
+  background-color: var(--light-primary-color);
 }
 
 // --- Search ---
@@ -975,7 +1007,6 @@ $bar-height: 3.5rem;
   min-width: 0;
 }
 
-.barMiddle,
 .barEnd,
 .barButtons {
   display: flex;
@@ -1004,10 +1035,6 @@ $bar-height: 3.5rem;
   padding-inline: .625rem .25rem;
 }
 
-.barTrack .heart {
-  margin-inline-start: auto;
-}
-
 .barTitle,
 .barSubtitle {
   overflow: hidden;
@@ -1032,7 +1059,7 @@ $bar-height: 3.5rem;
   color: var(--danger-color);
 }
 
-.barTrack > button,
+.bar > .heart,
 .barButtons > button,
 .barEnd > button {
   position: relative;
@@ -1198,104 +1225,640 @@ $bar-height: 3.5rem;
   overflow-wrap: anywhere;
 }
 
-// --- The whole window ---
-// On a computer the section takes the window and not the column of the chats (the owner, 2026-12-22):
-// shelves and grids as wide as it is, lists of tracks with columns, the bar with all its buttons. A
-// narrow window has the one column, as a phone does. Upstream's left column stays what it is for its
-// neighbours: it lies over them, and gives them back the room it takes.
+// In upstream's bar over the chats
+.chatsBarCover {
+  width: 2rem;
+  margin-inline-start: .5rem;
+  border-radius: .375rem;
 
-@media only screen and (min-width: 926px) {
-  // * a screen slides in from beyond the edge of the window here: a press or the focus that comes to it
-  // * meanwhile would scroll the whole page aside, which `hidden` allows and `clip` does not
-  :global(body):has(:global(#column-left) .tab:global(.active)) {
-    overflow: clip;
-  }
-
-  :global(#column-left):has(.tab:global(.active)) {
-    --music-width: calc(100% - var(--page-chats-padding) * 2 - var(--folders-sidebar-offset));
-
-    flex: 0 0 auto;
-    width: var(--music-width);
-    margin-inline-end: calc(var(--left-column-visual-width) - var(--music-width));
-    z-index: 5;
-    overflow: clip;
-
-    // * the list of chats keeps its width as the section comes over it
-    :global(.item-main) {
-      width: var(--left-column-visual-width);
-    }
+  .coverIcon {
+    font-size: 1rem;
   }
 }
+
+// --- A wide window ---
+// The sections stand in the left column, where the list of chats is, and the pages on the right, where the
+// chats open (the owner, 2026-12-22). The pages stay tabs of the left column, so a window that is resized
+// to one column has them there, as they are.
 
 .tab {
   container-type: inline-size;
 }
 
-@container (min-width: 700px) {
+@media only screen and (min-width: 926px) {
+  :global(body.is-music-shown) {
+    --music-glass: rgba(255, 255, 255, .72);
+    --music-hairline: rgba(0, 0, 0, .07);
+    --music-shine: rgba(255, 255, 255, .8);
+    --music-hover: rgba(var(--primary-text-color-rgb), .05);
+
+    // * windows go over all of it, whatever stands over what inside
+    :global(#main-columns) {
+      isolation: isolate;
+    }
+
+    // * the button of the tips of an empty chat, which lies beside the columns
+    :global(#page-chats) > div:not([id]) {
+      visibility: hidden;
+    }
+
+    :global(#main-columns):before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      background:
+        radial-gradient(40rem 34rem at 24% 34%, rgba(91, 145, 103, .16), transparent),
+        radial-gradient(46rem 34rem at 88% 104%, rgba(70, 130, 170, .16), transparent),
+        var(--background-color);
+    }
+
+    // * the chat goes on under the music, out of sight
+    :global(#column-center),
+    :global(#column-right) {
+      visibility: hidden;
+      // * what in it says that it is visible itself
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    // * a column folded to a strip opens over the chat, which it shades; the music shades nothing
+    :global(.sidebar-left-overlay) {
+      opacity: 0 !important;
+      pointer-events: none !important;
+    }
+
+    :global(#column-left) {
+      z-index: 5;
+      border: 1px solid var(--music-hairline);
+      background-color: var(--music-glass);
+      box-shadow: inset 0 1px 0 var(--music-shine), 0 1rem 2.5rem rgba(0, 0, 0, .08);
+    }
+  }
+
+  :global(html.night) :global(body.is-music-shown) {
+    --music-glass: rgba(38, 44, 39, .62);
+    --music-hairline: rgba(255, 255, 255, .1);
+    --music-shine: rgba(255, 255, 255, .08);
+
+    :global(#main-columns):before {
+      background:
+        radial-gradient(40rem 34rem at 24% 34%, rgba(59, 107, 69, .34), transparent),
+        radial-gradient(46rem 34rem at 88% 104%, rgba(39, 75, 99, .5), transparent),
+        #0c0f0c;
+    }
+  }
+
+  // * the menu's button of the list of chats stays where it is; the rest of it is under the sections
+  :global(body.is-music-shown #column-left .item-main) {
+    display: flex !important;
+    transform: none !important;
+    filter: none !important;
+    background: none !important;
+    visibility: hidden;
+
+    :global(.left-sidebar-burger) {
+      visibility: visible;
+    }
+  }
+
+  // * something of the app's own is open in the column: the settings, an archive
+  :global(body.is-music-shown #column-left):has(> :global(.sidebar-slider) > :global(.active):not(.tab, :global(.item-main))) {
+    .sidePlace,
+    :global(.left-sidebar-burger) {
+      visibility: hidden;
+    }
+  }
+
+  .tab {
+    position: fixed;
+    inset-block: 0;
+    inset-inline: calc(var(--page-chats-padding) + var(--folders-sidebar-offset) + var(--left-column-visual-width)) 0;
+    // * in a column folded to a strip upstream gives a tab the width of the column it opens to
+    width: auto !important;
+    display: none !important;
+    transform: none !important;
+    filter: none !important;
+    background: none;
+
+    // * the bottom of the header is where the page goes under, without a line
+    &:before,
+    &:after {
+      display: none !important;
+    }
+  }
+
+  .top {
+    display: flex !important;
+  }
+
+  :global(body:not(.animation-level-0)) .top {
+    animation: appear .2s ease-out;
+  }
+
+  .tab > :global(.sidebar-header) {
+    gap: .25rem;
+    min-height: 5.25rem;
+    padding: 1rem 1.25rem 0 1.5rem;
+    border: 0 !important;
+    background: none !important;
+    box-shadow: none !important;
+
+    &:after {
+      display: none !important;
+    }
+
+    :global(.sidebar-header__title) {
+      visibility: hidden;
+    }
+  }
+
+  .titled > :global(.sidebar-header) :global(.sidebar-header__title) {
+    visibility: visible;
+    padding-inline-start: .5rem;
+    font-size: 1.875rem;
+    line-height: 2.25rem;
+    font-weight: var(--font-weight-bold);
+  }
+
+  .first > :global(.sidebar-header) {
+    padding-inline-start: 1.5rem;
+
+    :global(.sidebar-close-button) {
+      display: none;
+    }
+  }
+
+  .narrowOnly {
+    display: none !important;
+  }
+
+  .switcher {
+    padding: 0;
+  }
+
+  .bigTitle {
+    display: block;
+    margin: 0;
+    padding-inline-start: .5rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 1.875rem;
+    line-height: 2.25rem;
+    font-weight: var(--font-weight-bold);
+    color: var(--primary-text-color);
+  }
+
+  .profile {
+    margin-inline: .5rem .75rem;
+  }
+
   .screen {
-    --wide-margin: 2rem;
-
-    padding: 0 calc(var(--wide-margin) - #{$margin}) 7rem;
+    padding: 0 1rem 7rem;
   }
 
-  .card {
-    width: 11rem;
+  // * the left column has the field
+  .searchField {
+    display: none;
   }
 
-  .cardCircle {
-    width: 9rem;
+  // --- The sections ---
+
+  .side {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    padding: .375rem .75rem 0;
   }
 
-  .cardWide {
+  .sideSearch {
+    flex: 0 0 auto;
+    padding-inline-start: 3.25rem;
+    pointer-events: auto;
+
+    > * {
+      margin: 0 !important;
+    }
+
+    input:not(:focus) {
+      border-color: transparent;
+    }
+  }
+
+  :global(body.has-folders-sidebar) .sideSearch {
+    padding-inline-start: 0;
+  }
+
+  .sideViews,
+  .sideList,
+  .sideHead {
+    pointer-events: auto;
+  }
+
+  .sideViews {
+    flex: 0 0 auto;
+    padding-top: .875rem;
+  }
+
+  .sideView,
+  .sideRow {
+    display: flex;
+    align-items: center;
     width: 100%;
+    border-radius: .75rem;
+    text-align: start;
+    color: var(--primary-text-color);
   }
 
-  .grid {
-    grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
-    gap: 1.5rem;
+  @media (hover: hover) {
+    .sideView:hover,
+    .sideRow:hover {
+      background-color: var(--music-hover);
+    }
   }
 
-  .tiles {
-    grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+  .sideView {
+    gap: .8125rem;
+    height: 2.5rem;
+    padding: 0 .75rem;
+    font-weight: var(--font-weight-bold);
+
+    svg {
+      flex: 0 0 auto;
+      width: 1.375rem;
+      height: 1.375rem;
+      fill: none;
+      stroke: var(--primary-color);
+      stroke-width: 1.7;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+  }
+
+  .side .sideOn {
+    background-color: color-mix(in srgb, var(--primary-color) 20%, transparent);
+  }
+
+  .sideView.sideOn {
+    color: var(--primary-color);
+  }
+
+  .sideHead {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: space-between;
+    padding: 1.25rem .5rem .5rem .75rem;
+  }
+
+  .sideTitle {
+    font-size: var(--font-size-13);
+    font-weight: var(--font-weight-bold);
+    color: var(--secondary-text-color);
+  }
+
+  .sideAdd {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: 50%;
+    font-size: 1.125rem;
+    color: var(--primary-text-color);
+    background-color: rgba(var(--primary-text-color-rgb), .09);
+  }
+
+  @media (hover: hover) {
+    .sideAdd:hover {
+      background-color: rgba(var(--primary-text-color-rgb), .16);
+    }
+  }
+
+  .sideList {
+    position: relative !important;
+    flex: 1 1 0;
+    min-height: 0;
+    padding-bottom: 5rem;
+  }
+
+  .sideRow {
+    gap: .75rem;
+    height: 3.25rem;
+    padding: 0 .625rem;
+
+    > .cover {
+      width: 2.375rem;
+      border-radius: .5rem;
+    }
+  }
+
+  .sideNames {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .sideName,
+  .sideText {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sideName {
+    font-size: var(--font-size-15);
+    line-height: 1.25rem;
+    font-weight: var(--font-weight-bold);
+  }
+
+  .sideText {
+    font-size: var(--font-size-13);
+    line-height: 1.0625rem;
+    color: var(--secondary-text-color);
+  }
+
+  .sideChats {
+    position: absolute !important;
+    inset-inline-end: 1.25rem;
+    bottom: 1.25rem;
+    width: 3.375rem !important;
+    height: 3.375rem !important;
+    border-radius: 50% !important;
+    pointer-events: auto;
+    color: var(--primary-color) !important;
+    background-color: color-mix(in srgb, var(--primary-color) 14%, var(--surface-color)) !important;
+    box-shadow: 0 0 0 1px var(--music-hairline), 0 .375rem 1.25rem rgba(0, 0, 0, .2);
+  }
+
+  // --- The shelves ---
+
+  .shelf {
+    margin-top: 0;
+  }
+
+  .shelfHead {
+    margin-top: 1.25rem;
+  }
+
+  .shelf:first-child .shelfHead {
+    margin-top: 0;
   }
 
   .shelfTitle {
-    font-size: 1.5rem;
-    line-height: 2rem;
+    font-size: 1.25rem;
+    line-height: 1.75rem;
+    font-weight: var(--font-weight-bold);
   }
 
+  // * the cards grow until the last of a row that is whole stands at its end
   .shelfList {
-    gap: 1.25rem;
+    gap: 1rem;
+    margin-inline: -1rem;
+    padding-inline: 2rem;
+    scroll-padding-inline: 2rem;
+
+    > .card {
+      flex: 1 0 9.5rem;
+      width: auto;
+      min-width: 0;
+      max-width: 13rem;
+    }
+
+    > .pick {
+      flex: 1 0 20.375rem;
+      width: auto;
+      max-width: 30rem;
+    }
+
+    > .column {
+      flex: 1 0 21rem;
+      width: auto;
+      min-width: 0;
+      max-width: 40rem;
+    }
   }
 
-  .column {
-    width: 23rem;
+  .cardCover,
+  .cardCover > .cover:not(.coverCircle) {
+    border-radius: .75rem;
   }
 
-  .searchField,
+  .cardCircle .cardSubtitle {
+    display: block;
+  }
+
+  .cardCircle .cardCover {
+    border-radius: 50%;
+  }
+
+  .cardTitle {
+    margin-top: .5rem;
+    font-weight: var(--font-weight-bold);
+  }
+
+  .cardTitle,
+  .cardSubtitle {
+    font-size: var(--font-size-14);
+    line-height: 1.125rem;
+  }
+
+  .pick {
+    height: 11.375rem;
+    border-radius: 1.375rem;
+  }
+
+  .pickText {
+    padding-top: 1rem;
+  }
+
+  // * a title of two lines leaves its words one, and a short one two
+  .pickSubtitle {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+  }
+
+  .pickButtons {
+    bottom: .75rem;
+  }
+
+  .pickPlay {
+    width: 2.625rem !important;
+    height: 2.625rem !important;
+  }
+
+  .pickFan {
+    inset-inline-end: 1rem;
+    top: 2rem;
+    width: 9rem;
+    height: 7rem;
+  }
+
+  .pickFanCover {
+    width: 5.75rem;
+    transform: rotate(-7deg);
+
+    &:nth-child(2) {
+      inset-inline-start: 1.5rem;
+    }
+
+    &:nth-child(3) {
+      inset-inline-start: 2.875rem;
+      transform: rotate(13deg);
+    }
+  }
+
+  .grid {
+    grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+    gap: 1.25rem 1rem;
+  }
+
+  .tiles {
+    grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+    gap: 1rem;
+  }
+
   .scopes {
     max-width: 36rem;
+    --light-filled-secondary-text-color: var(--light-primary-color);
+
+    :global(.scrollable) {
+      padding-inline: .5rem;
+    }
   }
 
   .wideButtons {
     max-width: 24rem;
   }
 
-  // * the columns of a list: the performer and the album leave the lines under the title
-  .trackWide {
-    .trackSubtitle {
-      display: none;
+  // * a few words in a row, not a list down half of the page
+  .queries {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    padding: .25rem $margin 0;
+  }
+
+  .queryRow {
+    min-height: 2.25rem;
+    margin: 0;
+    padding: 0 1rem 0 2.5rem !important;
+    border-radius: 1.125rem !important;
+    background-color: var(--music-glass);
+    box-shadow: inset 0 0 0 1px var(--music-hairline);
+
+    :global(.row-icon) {
+      inset-inline-start: .75rem !important;
+      font-size: 1.125rem;
+    }
+  }
+
+  .parts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(max(10.5rem, 30%), 1fr));
+    gap: .75rem;
+    padding: 0 $margin .5rem;
+  }
+
+  @container (min-width: 72rem) {
+    .parts {
+      grid-template-columns: repeat(6, 1fr);
+    }
+  }
+
+  .part {
+    margin: 0;
+    padding-inline-start: 3.25rem !important;
+    border-radius: 1rem !important;
+    background-color: var(--music-glass);
+    box-shadow: inset 0 0 0 1px var(--music-hairline);
+  }
+
+  .partTitle {
+    font-size: 1rem !important;
+    font-weight: var(--font-weight-bold);
+  }
+
+  // --- Lists of tracks: the columns ---
+
+  @container (min-width: 32rem) {
+    .trackHead {
+      display: flex;
+      align-items: center;
+      height: 2rem;
+      margin: .5rem $margin .25rem;
+      padding-inline: 6.75rem 5.25rem;
+      border-bottom: 1px solid var(--music-hairline);
+      font-size: var(--font-size-13);
+      color: var(--secondary-text-color);
+      position: relative;
     }
 
-    // * alone in its place, the title stands in the middle of the row
-    :global(.row-title-row),
-    > .rowTitle {
-      grid-row: 1 / -1;
-      align-self: center;
+    .trackHeadBare {
+      padding-inline-start: 3.25rem;
     }
 
-    .colPerformer,
-    .colAlbum,
+    .trackHeadTitle {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+
+    .colNumber {
+      position: absolute;
+      inset-inline-start: 0;
+      display: block;
+      width: 2.5rem;
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+      color: var(--secondary-text-color);
+    }
+
+    .trackWide {
+      margin-inline: $margin;
+      grid-template-columns: 0 1fr auto !important;
+      padding-inline-start: 6.75rem !important;
+
+      &:not(:global(.row-grid)) {
+        padding-inline-start: 6.75rem !important;
+      }
+
+      .rowMedia:not(.rowPlace) {
+        inset-inline-start: 2.75rem !important;
+      }
+
+      .rowPlace {
+        inset-inline-start: 0 !important;
+        width: 2.5rem !important;
+      }
+
+      &:has(.rowPlace) {
+        padding-inline-start: 3.25rem !important;
+      }
+
+      .place {
+        display: none;
+      }
+
+      .rowDownload {
+        order: -1;
+      }
+
+      // * they stand in their places whatever the pointer is over
+      .heart:not(.heartOn) {
+        display: flex;
+        opacity: 0;
+      }
+
+      &:hover .heart,
+      &:focus-within .heart {
+        opacity: 1;
+      }
+    }
+
     .colTime {
       display: block;
       flex: 0 0 auto;
@@ -1303,154 +1866,181 @@ $bar-height: 3.5rem;
       text-overflow: ellipsis;
       white-space: nowrap;
       text-align: start;
+    }
+
+    .trackWide .colAlbum,
+    .trackWide .colTime {
       font-size: var(--font-size-15);
       color: var(--secondary-text-color);
     }
 
-    .colPerformer {
-      width: 22cqw;
-      padding-inline: 1rem;
-    }
-
-    .colAlbum {
-      width: 24cqw;
-      padding-inline-end: 1rem;
-    }
-
     .colTime {
-      width: 3.5rem;
+      width: 5.5rem;
       text-align: end;
       font-variant-numeric: tabular-nums;
     }
+  }
 
-    // * they stand in their places whatever the pointer is over
-    .heart:not(.heartOn) {
+  // * with less room the album would take it from the title
+  @container (min-width: 46rem) {
+    .colAlbum {
+      display: block;
+      flex: 0 0 auto;
+      width: 32cqw;
+      padding-inline: 1rem;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      text-align: start;
+    }
+
+    // * the album is in its column
+    .trackWide .trackSubtitle {
+      visibility: hidden;
+      height: 0;
+    }
+  }
+
+  // --- The heads of the pages ---
+
+  @container (max-width: 45.99rem) {
+    .headInfo .headTitle {
+      font-size: 1.5rem;
+      line-height: 1.875rem;
+    }
+
+    // * the words of the buttons need all of their room
+    .headInfo .wideButton :global(.tgico) {
+      display: none;
+    }
+  }
+
+  @container (min-width: 32rem) {
+    .head {
+      flex-direction: row;
+      align-items: flex-end;
+      gap: clamp(1rem, 3cqw, 1.75rem);
+      padding: 0 $margin 1rem;
+      text-align: start;
+    }
+
+    .headCover {
+      width: clamp(9.5rem, 26cqw, 14rem);
+    }
+
+    .headInfo {
+      align-items: flex-start;
+
+      .wideButtons {
+        width: 24rem;
+        max-width: 100%;
+        margin: 1rem 0 0;
+      }
+    }
+
+    .headButtons {
+      position: relative;
+      top: auto;
+      inset-inline-end: auto;
+      flex-direction: row;
+      align-self: flex-end;
+      margin-inline-start: auto;
+      padding-bottom: .125rem;
+    }
+
+    .headTitle {
+      margin: 0;
+      font-size: 2rem;
+      line-height: 2.375rem;
+      font-weight: var(--font-weight-bold);
+    }
+
+    .hero {
       display: flex;
-      opacity: 0;
+      align-items: flex-end;
+      gap: 1.75rem;
+      margin: 0 $margin;
+      padding: 1.75rem;
+      border-radius: 1.375rem;
     }
 
-    &:hover .heart,
-    &:focus-within .heart {
-      opacity: 1;
-    }
-  }
-
-  .head {
-    flex-direction: row;
-    align-items: flex-end;
-    gap: 2rem;
-    padding: 1rem $margin 1rem;
-    text-align: start;
-  }
-
-  .headCover {
-    width: 15rem;
-  }
-
-  .headInfo {
-    align-items: flex-start;
-
-    .wideButtons {
-      width: 24rem;
-      max-width: 100%;
-      margin: 1rem 0 0;
-    }
-  }
-
-  .headButtons {
-    position: relative;
-    top: auto;
-    inset-inline-end: auto;
-    flex-direction: row;
-    align-self: flex-end;
-    margin-inline-start: auto;
-    padding-bottom: .125rem;
-  }
-
-  .headTitle {
-    margin: 0;
-    font-size: 2.25rem;
-    line-height: 2.625rem;
-  }
-
-  .hero {
-    display: flex;
-    align-items: flex-end;
-    gap: 2rem;
-    margin: .5rem $margin 0;
-    padding: 2rem;
-    border-radius: 1.5rem;
-  }
-
-  .heroBackdrop {
-    position: absolute;
-    inset: 0;
-    display: block;
-
-    > * {
-      position: absolute;
-      top: 50%;
-      left: 50%;
-      width: 120%;
-      transform: translate(-50%, -50%);
-      filter: blur(3rem) saturate(1.3);
-    }
-
-    &:after {
-      content: '';
+    .heroBackdrop {
       position: absolute;
       inset: 0;
-      background-color: rgba(0, 0, 0, .45);
+      display: block;
+
+      > * {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        width: 120%;
+        transform: translate(-50%, -50%);
+        filter: blur(3rem) saturate(1.3);
+      }
+
+      &:after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background-color: rgba(0, 0, 0, .45);
+      }
+    }
+
+    .heroPhoto {
+      width: 12rem;
+      border-radius: 50% !important;
+      box-shadow: 0 .75rem 1.5rem rgba(0, 0, 0, .3);
+    }
+
+    .heroNames {
+      position: relative;
+      flex: 1 1 auto;
+      min-width: 0;
+      padding: 0;
+      background: none;
+    }
+
+    .heroTitle {
+      font-size: 2.75rem;
+      line-height: 3.25rem;
+    }
+
+    .heroPlay {
+      width: 3.5rem;
+      height: 3.5rem;
+      font-size: 1.75rem;
+    }
+
+    .headActions {
+      justify-content: flex-start;
+      padding: .25rem .5rem 0;
+    }
+
+    .latest {
+      width: 32rem;
+      max-width: calc(100% - 1rem);
     }
   }
 
-  .heroPhoto {
-    width: 14rem;
-    border-radius: 50% !important;
-    box-shadow: 0 .75rem 1.5rem rgba(0, 0, 0, .3);
-  }
-
-  .heroNames {
-    position: relative;
-    flex: 1 1 auto;
-    min-width: 0;
-    padding: 0;
-    background: none;
-  }
-
-  .heroTitle {
-    font-size: 3rem;
-    line-height: 3.5rem;
-  }
-
-  .heroPlay {
-    width: 3.75rem;
-    height: 3.75rem;
-    font-size: 1.75rem;
-  }
-
-  .headActions {
-    justify-content: flex-start;
-    padding: .5rem $margin 0;
-  }
-
-  .latest {
-    width: 32rem;
-    max-width: calc(100% - 1rem);
-  }
+  // --- The player at the bottom: a bar of glass ---
 
   .barPlace {
-    inset-inline: 1rem;
-    bottom: 1rem;
+    inset: auto 2rem 1rem;
   }
 
   .bar {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(16rem, 34rem) minmax(0, 1fr);
-    gap: 1rem;
-    height: 5rem;
-    padding-inline: 1rem;
-    border-radius: 1.5rem;
+    gap: .25rem;
+    height: 4.125rem;
+    padding-inline: 1.25rem;
+    border: 1px solid var(--music-hairline);
+    border-radius: 2.0625rem;
+    background-color: rgba(var(--surface-color-rgb), .72);
+    backdrop-filter: blur(2.125rem) saturate(1.5);
+    box-shadow: inset 0 1px 0 var(--music-shine), 0 .75rem 2rem rgba(0, 0, 0, .18);
+  }
+
+  :global(html.night) .bar {
+    background-color: rgba(52, 60, 53, .72);
   }
 
   .barLine {
@@ -1461,53 +2051,64 @@ $bar-height: 3.5rem;
     display: flex !important;
   }
 
-  .barWideLine {
-    display: grid !important;
-    grid-template-columns: 2.5rem 1fr 2.5rem;
-    align-items: center;
-    gap: .5rem;
-    width: 100%;
-    font-size: var(--font-size-12);
-    font-variant-numeric: tabular-nums;
-    color: var(--secondary-text-color);
-
-    > :last-child {
-      text-align: end;
-    }
-  }
-
-  .barMiddle {
-    position: relative;
-    flex-direction: column;
-    justify-content: center;
-  }
-
   .barButtons {
-    gap: 1rem;
-  }
-
-  .barEnd {
-    justify-content: flex-end;
+    order: -1;
     gap: .25rem;
-  }
-
-  .barTrack .heart {
-    margin-inline-start: .25rem;
+    margin-inline-end: .75rem;
   }
 
   .barCover {
-    width: 3.5rem;
+    width: 2.625rem;
     border-radius: .5rem;
   }
 
-  .barVolume {
+  .barTrack {
+    flex-direction: column;
+    align-items: stretch;
+    padding-inline: .875rem .5rem;
+  }
+
+  .barText {
+    display: flex;
+    min-width: 0;
+    padding: 0;
+  }
+
+  .barTitle {
+    flex: 0 1 auto;
+    min-width: 0;
+    font-weight: var(--font-weight-bold);
+  }
+
+  .barSubtitle {
+    flex: 0 100 auto;
+    min-width: 0;
+    font-size: var(--font-size-15);
+    line-height: 1.25rem;
+
+    &:before {
+      content: '\00b7';
+      margin-inline: .3125rem;
+    }
+  }
+
+  .barWideLine {
+    display: block !important;
     position: relative;
-    align-items: center;
-    width: 6rem;
-    margin-inline: .5rem;
+    height: .875rem;
 
     > * {
-      width: 100%;
+      height: 100%;
     }
+  }
+
+  .barEnd {
+    gap: .25rem;
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
   }
 }

@@ -1,17 +1,17 @@
-import {createContext, JSX, onCleanup, onMount, ParentProps, Show, useContext} from 'solid-js';
+import {createContext, createEffect, JSX, onCleanup, onMount, ParentProps, Show, useContext} from 'solid-js';
 import {Portal} from 'solid-js/web';
 import {IconTsx} from '@components/iconTsx';
 import LazyLoadQueue from '@components/lazyLoadQueue';
 import {PreloaderTsx} from '@components/putPreloader';
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
 import Modes from '@config/modes';
-import mediaSizes, {ScreenSize} from '@helpers/mediaSizes';
 import classNames from '@helpers/string/classNames';
 import {i18n, LangPackKey} from '@lib/langPack';
-import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {getLoadErrorKey} from '@components/plumaMusic/errors';
 import {useLibraryIds} from '@components/plumaMusic/library';
 import PlayerBar from '@components/plumaMusic/playerBar';
+import {appendProfile} from '@components/plumaMusic/profile';
+import {addPage, closeOverMusic, removePage, restoreScroll, topPage} from '@components/plumaMusic/shell';
 import {
   AlbumStub,
   AppPlumaMusicArtistPartTab,
@@ -33,30 +33,32 @@ export const LazyLoadContext = createContext<LazyLoadQueue>();
 export const useLazyLoadQueue = () => useContext(LazyLoadContext);
 
 /** What every tab of the section has: its look, the queue of covers and the player at the bottom */
-export function MusicScreen(props: ParentProps<{onScrolledBottom?: () => void}>) {
+export function MusicScreen(props: ParentProps<{
+  onScrolledBottom?: () => void,
+  /** The page has no head of its own: a wide window shows its title large */
+  titled?: boolean
+}>) {
+  let content!: HTMLDivElement;
   const [tab] = useSuperTab();
   const lazyLoadQueue = new LazyLoadQueue();
   onCleanup(() => lazyLoadQueue.clear());
   useLibraryIds();
 
   tab.container.classList.add(styles.tab);
+  tab.container.classList.toggle(styles.titled, !!props.titled);
+  addPage(tab);
+  onCleanup(() => removePage(tab));
+  // * the one in front stays on the right of a wide window, whatever is open in the left column
+  createEffect(() => tab.container.classList.toggle(styles.top, topPage() === tab));
   onMount(() => {
-    // * a wide window is all the section's (music.module.scss); a chat opened from it, or by a notification, takes it back
-    const {appImManager} = hotReloadGuard;
-    const onPeerChanged = ({peerId}: {peerId: PeerId}) => {
-      const history = tab.slider.getHistory();
-      if(peerId && mediaSizes.activeScreen === ScreenSize.large && history[history.length - 1] === tab) {
-        hotReloadGuard.appSidebarLeft.closeEverythingInside();
-      }
-    };
-    appImManager.addEventListener('peer_changed', onPeerChanged);
-    onCleanup(() => appImManager.removeEventListener('peer_changed', onPeerChanged));
+    appendProfile(tab);
     tab.scrollable.onScrolledBottom = () => props.onScrolledBottom?.();
+    onCleanup(restoreScroll(tab, content));
   });
 
   return (
     <LazyLoadContext.Provider value={lazyLoadQueue}>
-      <div class={styles.screen}>{props.children}</div>
+      <div class={styles.screen} ref={content}>{props.children}</div>
       <Portal mount={tab.content} ref={(el) => el.classList.add(styles.barPlace)}>
         <PlayerBar />
       </Portal>
@@ -68,24 +70,26 @@ export function MusicScreen(props: ParentProps<{onScrolledBottom?: () => void}>)
 export function useMusicNavigation() {
   const [tab] = useSuperTab();
   const {slider} = tab;
+  // * the settings open in the left column of a wide window are not what Back leads to from a page
+  const open = async(open: () => unknown) => await closeOverMusic() && open();
   const openCollection = (collection: Collection) => {
-    slider.createTab(AppPlumaMusicCollectionTab).open(collection);
+    open(() => slider.createTab(AppPlumaMusicCollectionTab).open(collection));
   };
 
   return {
     openCollection,
     openAlbum: (album: AlbumStub) => openCollection({type: 'album', album}),
     openArtist: (artist: ArtistStub) => {
-      slider.createTab(AppPlumaMusicArtistTab).open(artist);
+      open(() => slider.createTab(AppPlumaMusicArtistTab).open(artist));
     },
     openArtistPart: (part: ArtistPartPayload) => {
-      slider.createTab(AppPlumaMusicArtistPartTab).open(part);
+      open(() => slider.createTab(AppPlumaMusicArtistPartTab).open(part));
     },
     openDownloads: () => {
-      slider.createTab(AppPlumaMusicDownloadsTab).open();
+      open(() => slider.createTab(AppPlumaMusicDownloadsTab).open());
     },
     openLibrary: (part: LibraryPart) => {
-      slider.createTab(AppPlumaMusicLibraryTab).open(part);
+      open(() => slider.createTab(AppPlumaMusicLibraryTab).open(part));
     }
   };
 }

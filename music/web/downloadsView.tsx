@@ -10,7 +10,7 @@ import {AlbumCard, PlaylistCard, ShelfTitle} from '@components/plumaMusic/cards'
 import {PlayButtons} from '@components/plumaMusic/controls';
 import {downloadOf, downloadsVersion} from '@components/plumaMusic/downloaded';
 import {createLoad} from '@components/plumaMusic/loading';
-import {TrackRow} from '@components/plumaMusic/rows';
+import {TrackHead, TrackRow} from '@components/plumaMusic/rows';
 import {LoadError, Loading, MusicScreen, Placeholder, TAB_INDEX} from '@components/plumaMusic/screen';
 import styles from '@components/plumaMusic/music.module.scss';
 
@@ -47,7 +47,7 @@ export default function Downloads() {
   const done = byState(true), loading = byState(false);
 
   return (
-    <MusicScreen>
+    <MusicScreen titled>
       <Show
         when={kept.data()}
         fallback={<Show when={kept.error()} fallback={<Loading />}><LoadError error={kept.error()} onRetry={kept.reload} /></Show>}
@@ -63,6 +63,7 @@ export default function Downloads() {
           <Show when={done().length}><PlayButtons tracks={done()} /></Show>
           <Show when={loading().length}>
             <ShelfTitle title="Pluma.Music.Downloading" />
+            <TrackHead />
             <For each={loading()}>{(track, index) => <TrackRow track={track} tracks={loading()} index={index()} />}</For>
           </Show>
           <Show when={kept.data().lists.length}>
@@ -75,6 +76,7 @@ export default function Downloads() {
           </Show>
           <Show when={done().length}>
             <ShelfTitle title="Pluma.Music.Tracks" />
+            <TrackHead />
             <For each={done()}>{(track, index) => <TrackRow track={track} tracks={done()} index={index()} />}</For>
           </Show>
           <button type="button" class={`${styles.textButton} ${styles.danger}`} tabIndex={TAB_INDEX} onClick={removeAllDownloads}>

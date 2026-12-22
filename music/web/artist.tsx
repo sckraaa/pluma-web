@@ -13,7 +13,7 @@ import {createLoad} from '@components/plumaMusic/loading';
 import {startArtistRadio} from '@components/plumaMusic/menus';
 import {getColorsAt, getColorsOf} from '@components/plumaMusic/palette';
 import player from '@components/plumaMusic/player';
-import {TrackRow} from '@components/plumaMusic/rows';
+import {TrackHead, TrackRow} from '@components/plumaMusic/rows';
 import {LoadError, Loading, MusicScreen, TAB_INDEX, useMusicNavigation} from '@components/plumaMusic/screen';
 import type {AppPlumaMusicArtistPartTab, AppPlumaMusicArtistTab} from '@components/plumaMusic/tabs';
 import type {Artist} from '@components/plumaMusic/types';
@@ -102,6 +102,7 @@ export default function ArtistPage() {
             title="Pluma.Music.Popular"
             onOpen={tracks().length > SHOWN_TRACKS ? () => navigation.openArtistPart({artist: artist(), tracks: tracks()}) : undefined}
           />
+          <TrackHead />
           <For each={tracks().slice(0, SHOWN_TRACKS)}>{(track, index) => (
             <TrackRow track={track} tracks={tracks()} index={index()} subtitle={track.album} />
           )}</For>
@@ -123,9 +124,10 @@ export function ArtistPart() {
   const [tab] = useSuperTab<typeof AppPlumaMusicArtistPartTab>();
   const {tracks, albums} = tab.payload;
   return (
-    <MusicScreen>
+    <MusicScreen titled>
       <Show when={tracks}>
         <PlayButtons tracks={tracks} />
+        <TrackHead />
         <For each={tracks}>{(track, index) => <TrackRow track={track} tracks={tracks} index={index()} subtitle={track.album} />}</For>
       </Show>
       <Show when={albums}>

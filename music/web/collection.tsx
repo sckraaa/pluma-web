@@ -22,7 +22,7 @@ import {createPaged, Page} from '@components/plumaMusic/loading';
 import {getTracksMenu, startPlaylistRadio, startRadio} from '@components/plumaMusic/menus';
 import {getColorsOf} from '@components/plumaMusic/palette';
 import {showEditPlaylist} from '@components/plumaMusic/playlistPopups';
-import {TrackRow} from '@components/plumaMusic/rows';
+import {TrackHead, TrackRow} from '@components/plumaMusic/rows';
 import {LoadError, Loading, MusicScreen, Placeholder, TAB_INDEX, useMusicNavigation} from '@components/plumaMusic/screen';
 import {shareMusic} from '@components/plumaMusic/share';
 import type {AlbumStub, AppPlumaMusicCollectionTab, ArtistStub} from '@components/plumaMusic/tabs';
@@ -285,6 +285,9 @@ export default function CollectionPage() {
           <Show when={album()}><Heart item={{kind: 'album', item: album() as Album}} /></Show>
         </div>
       </div>
+      <Show when={list.items().length}>
+        <TrackHead noCover={source.type === 'album'} noAlbum={source.type === 'album'} />
+      </Show>
       <For each={list.items()}>{(track, index) => (
         <TrackRow
           track={track}

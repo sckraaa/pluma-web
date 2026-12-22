@@ -1,6 +1,7 @@
 /*
  * The full player (task 149 of the server repository): the picture, the line, the buttons, the words
- * and the queue, over the queue of player.ts. A window on a wide screen, the whole screen on a phone.
+ * and the queue, over the queue of player.ts. The whole window, with the queue beside the picture where
+ * there is room, a window of its own between that and a phone.
  */
 
 import {createEffect, createMemo, createSignal, JSX, onCleanup, Show, untrack, useContext} from 'solid-js';
@@ -30,6 +31,7 @@ import {getColorsOf} from '@components/plumaMusic/palette';
 import player from '@components/plumaMusic/player';
 import Queue from '@components/plumaMusic/queueView';
 import {PlayerNavigation, TAB_INDEX} from '@components/plumaMusic/screen';
+import {isWide} from '@components/plumaMusic/shell';
 import {shareMusic} from '@components/plumaMusic/share';
 import Slider from '@components/plumaMusic/slider';
 import {createPlayerTime} from '@components/plumaMusic/time';
@@ -39,8 +41,8 @@ type Pane = 'cover' | 'lyrics' | 'queue';
 
 let isOpened = false;
 
-/** Opens the full player over whatever is on the screen; closed with the queue */
-export default function openPlayer(pane: Pane = 'cover') {
+/** Opens the full player over whatever is on the screen, the whole of a wide window; closed with the queue */
+export default function openPlayer(pane?: Pane) {
   if(isOpened || !player.current) return;
   isOpened = true;
   createPopup(() => {
@@ -82,10 +84,12 @@ function RoundButton(props: {icon: Icon, label: LangPackKey, class?: string, onC
   );
 }
 
-function FullPlayer(props: {pane: Pane}) {
+function FullPlayer(props: {pane?: Pane}) {
   const popup = useContext(PopupContext);
   useLibraryIds();
-  const [pane, setPane] = createSignal<Pane>(props.pane);
+  // * a wide window has room for the queue beside the picture, and shows it from the start
+  const [chosen, setPane] = createSignal<Pane>(props.pane);
+  const pane = () => chosen() ?? (isWide() ? 'queue' : 'cover');
   const toggle = (name: Pane) => setPane(pane() === name ? 'cover' : name);
   const track = () => player.current;
   const isFile = () => isFileTrack(track());
@@ -110,7 +114,7 @@ function FullPlayer(props: {pane: Pane}) {
         <RoundButton icon="down" label="Close" onClick={() => popup.hide()} />
         <RoundButton icon="forward_filled" label="Forward" onClick={shareCurrent} />
       </div>
-      <Show when={pane() === 'cover'}>
+      <Show when={pane() === 'cover' || isWide()}>
         <div class={styles.art}>
           <button
             type="button"
@@ -124,7 +128,7 @@ function FullPlayer(props: {pane: Pane}) {
         </div>
       </Show>
       <div class={styles.names}>
-        <Show when={pane() !== 'cover'}>
+        <Show when={pane() !== 'cover' && !isWide()}>
           <button type="button" class={styles.small} tabIndex={TAB_INDEX} aria-label={I18n.format('AccDescr.Back', true)} onClick={() => setPane('cover')}>
             <Cover photo={track().cover} colors={getColorsOf(track().id)} size={56} />
           </button>
@@ -155,9 +159,9 @@ function FullPlayer(props: {pane: Pane}) {
       </Show>
       <Line isClipAwaited={clip.waits()} />
       <Transport />
-      <Show when={pane() === 'cover'}><Volume /></Show>
+      <Show when={pane() === 'cover' || isWide()}><Volume /></Show>
       <div class={styles.bottom}>
-        <PaneButton icon="quote" label="Pluma.Music.Lyrics" on={pane() === 'lyrics'} onClick={() => toggle('lyrics')} />
+        <PaneButton icon="message_text" label="Pluma.Music.Lyrics" on={pane() === 'lyrics'} onClick={() => toggle('lyrics')} />
         <Show when={track().pFlags.has_clip}>
           <PaneButton label="Pluma.Music.Clip" busy={clip.waits()} onClick={() => clip.open(track())}>
             <Show when={!clip.waits()} fallback={<PreloaderTsx class={styles.clipPreloader} />}><IconTsx icon="videocamera" /></Show>
@@ -328,7 +332,7 @@ function SkipIcon(props: {back?: boolean}) {
 function Volume() {
   return (
     <div class={styles.volume} dir="ltr">
-      <IconTsx icon="volume_off_filled" />
+      <IconTsx icon="volume_mute_filled" />
       <VolumeLine class={styles.volumeSlider} />
       <IconTsx icon="volume_up_filled" />
     </div>

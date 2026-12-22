@@ -1,4 +1,4 @@
-import {createEffect, createSignal, For, onCleanup, Show} from 'solid-js';
+import {createEffect, createSignal, For, JSX, onCleanup, Show} from 'solid-js';
 import {unwrap} from 'solid-js/store';
 import appMediaPlaybackController from '@components/appMediaPlaybackController';
 import {ButtonIconTsx} from '@components/buttonIconTsx';
@@ -19,7 +19,7 @@ import type {PlayerEntry} from '@components/plumaMusic/playerCore';
 import {PlayerNavigation, TAB_INDEX} from '@components/plumaMusic/screen';
 import styles from '@components/plumaMusic/player.module.scss';
 
-function Toggle(props: {icon: Icon, on: boolean, label: LangPackKey, onClick: () => void}) {
+function Toggle(props: {icon: JSX.Element, on: boolean, label: LangPackKey, onClick: () => void}) {
   return (
     <button
       type="button"
@@ -30,8 +30,16 @@ function Toggle(props: {icon: Icon, on: boolean, label: LangPackKey, onClick: ()
       title={I18n.format(props.label, true)}
       onClick={() => props.onClick()}
     >
-      <IconTsx icon={props.icon} />
+      {typeof props.icon === 'string' ? <IconTsx icon={props.icon as Icon} /> : props.icon}
     </button>
+  );
+}
+
+function EndlessIcon() {
+  return (
+    <svg viewBox="0 0 24 24" class={styles.endless} aria-hidden="true">
+      <path d="M12 12c-1.7-2.3-3-3.8-5.2-3.8a3.8 3.8 0 0 0 0 7.6c2.2 0 3.5-1.5 5.2-3.8s3-3.8 5.2-3.8a3.8 3.8 0 0 1 0 7.6c-2.2 0-3.5-1.5-5.2-3.8z" />
+    </svg>
   );
 }
 
@@ -71,6 +79,13 @@ export default function Queue(props: {navigation: PlayerNavigation}) {
   /** A chat's music and a radio go on by themselves */
   const hasAutoplay = () => !player.currentEntry?.source;
 
+  /** What happens after the last track: at the end of the list, under its title in a wide window */
+  const foot = (): LangPackKey => {
+    if(!hasAutoplay()) return;
+    if(autoplay() && !params().round) return 'Pluma.Music.AutoplayText';
+    return next().length ? 'Pluma.Music.QueueStops' : 'Pluma.Music.QueueEmpty';
+  };
+
   const attachMenu = (el: HTMLElement, entry: PlayerEntry) => {
     const listenerSetter = new ListenerSetter();
     onCleanup(() => listenerSetter.removeAll());
@@ -103,9 +118,10 @@ export default function Queue(props: {navigation: PlayerNavigation}) {
           onClick={changeRepeat}
         />
         <Show when={hasAutoplay()}>
-          <Toggle icon="loop" on={autoplay()} label="Pluma.Music.Autoplay" onClick={changeAutoplay} />
+          <Toggle icon={<EndlessIcon />} on={autoplay()} label="Pluma.Music.Autoplay" onClick={changeAutoplay} />
         </Show>
       </div>
+      <Show when={foot()}><div class={classNames(styles.queueFoot, styles.wideFoot)}>{i18n(foot())}</div></Show>
       <div class={classNames(styles.queueList, 'scrollable', 'scrollable-y')} ref={container}>
         <For each={next()}>{(entry) => (
           <div
@@ -134,10 +150,8 @@ export default function Queue(props: {navigation: PlayerNavigation}) {
             />
           </div>
         )}</For>
-        <div class={styles.queueFoot}>
-          <Show when={hasAutoplay()}>
-            {i18n(autoplay() && !params().round ? 'Pluma.Music.AutoplayText' : next().length ? 'Pluma.Music.QueueStops' : 'Pluma.Music.QueueEmpty')}
-          </Show>
+        <div class={classNames(styles.queueFoot, styles.narrowFoot)}>
+          <Show when={foot()}>{i18n(foot())}</Show>
         </div>
       </div>
     </div>

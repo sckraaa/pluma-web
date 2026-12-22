@@ -136,16 +136,21 @@ export function PlaylistCard(props: {playlist: Playlist, place: number, wide?: b
   );
 }
 
-export function ArtistCard(props: {artist: Artist, place: number}) {
+export function ArtistCard(props: {artist: Artist, place: number, wide?: boolean, onClick?: () => void}) {
   const navigation = useMusicNavigation();
   return (
     <Card
       title={props.artist.name}
+      subtitle={i18n('Pluma.Music.Artist')}
       photo={props.artist.photo}
       colors={getColorsAt('artists', props.place)}
       icon="person_filled"
       circle
-      onClick={() => navigation.openArtist(props.artist)}
+      wide={props.wide}
+      onClick={() => {
+        props.onClick?.();
+        navigation.openArtist(props.artist);
+      }}
     />
   );
 }
@@ -207,6 +212,7 @@ export function PickCard(props: {pick: Pick, place: number}) {
   const colors = getColorsAt('picks', props.place);
   const title = pick.type === 'mix' ? i18n(pick.mix.title) : pick.album.title;
   const label = pick.type === 'mix' ? I18n.format(pick.mix.title, true) : pick.album.title;
+  const subtitle = pick.type === 'mix' ? pick.mix.text && i18n(pick.mix.text) : pick.album.performer;
   const fan = pick.type === 'mix' ? getFan(pick.mix.tracks) : [];
 
   const open = () => {
@@ -252,9 +258,7 @@ export function PickCard(props: {pick: Pick, place: number}) {
       <div class={styles.pickText}>
         <div class={styles.pickCaption}>{i18n(pick.caption)}</div>
         <div class={styles.pickTitle} dir="auto">{title}</div>
-        <Show when={pick.type === 'album' && pick}>
-          {(pick) => <div class={styles.pickSubtitle} dir="auto">{pick().album.performer}</div>}
-        </Show>
+        <Show when={subtitle}><div class={styles.pickSubtitle} dir="auto">{subtitle}</div></Show>
       </div>
       <div class={styles.pickButtons}>
         <ButtonIconTsx

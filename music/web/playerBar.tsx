@@ -10,7 +10,7 @@ import {Heart} from '@components/plumaMusic/controls';
 import Cover from '@components/plumaMusic/cover';
 import {getColorsOf} from '@components/plumaMusic/palette';
 import {isFileTrack} from '@components/plumaMusic/chatQueue';
-import openPlayer, {shareCurrent, VolumeLine} from '@components/plumaMusic/fullPlayer';
+import openPlayer, {shareCurrent} from '@components/plumaMusic/fullPlayer';
 import player, {closePlayer} from '@components/plumaMusic/player';
 import {TAB_INDEX} from '@components/plumaMusic/screen';
 import Slider from '@components/plumaMusic/slider';
@@ -50,8 +50,8 @@ export default function PlayerBar() {
           aria-label={I18n.format('Pluma.Music.NowPlaying', true)}
           onClick={() => openPlayer()}
         />
+        <Cover photo={player.current.cover} colors={getColorsOf(player.current.id)} size={56} class={styles.barCover} />
         <div class={styles.barTrack}>
-          <Cover photo={player.current.cover} colors={getColorsOf(player.current.id)} size={56} class={styles.barCover} />
           <div class={styles.barText}>
             <div class={styles.barTitle} dir="auto">{player.current.title}</div>
             <div class={classNames(styles.barSubtitle, state.status === 'failed' && styles.barFailed)} dir="auto" aria-live="polite">
@@ -62,41 +62,39 @@ export default function PlayerBar() {
               </Show>
             </div>
           </div>
-          <Show when={!isFileTrack(player.current)}>
-            <Heart item={{kind: 'track', item: player.current}} />
-          </Show>
-        </div>
-        <div class={styles.barMiddle}>
-          <div class={styles.barButtons} dir="ltr">
-            <ButtonIconTsx
-              class={styles.barWide}
-              tabIndex={TAB_INDEX}
-              aria-label={I18n.format('KeyboardShortcuts.Action.PreviousMedia', true)}
-              onClick={() => {
-                previousIcon.play();
-                player.previous();
-              }}
-            >
-              {previousIcon.element}
-            </ButtonIconTsx>
-            <PlayPause waits={waits()} />
-            <ButtonIconTsx
-              tabIndex={TAB_INDEX}
-              disabled={!player.getSide(true, true).length}
-              aria-label={I18n.format('KeyboardShortcuts.Action.NextMedia', true)}
-              onClick={() => {
-                nextIcon.play();
-                player.next();
-              }}
-            >
-              {nextIcon.element}
-            </ButtonIconTsx>
-          </div>
           <WideLine />
+        </div>
+        <Show when={!isFileTrack(player.current)}>
+          <Heart item={{kind: 'track', item: player.current}} />
+        </Show>
+        <div class={styles.barButtons} dir="ltr">
+          <ButtonIconTsx
+            class={styles.barWide}
+            tabIndex={TAB_INDEX}
+            aria-label={I18n.format('KeyboardShortcuts.Action.PreviousMedia', true)}
+            onClick={() => {
+              previousIcon.play();
+              player.previous();
+            }}
+          >
+            {previousIcon.element}
+          </ButtonIconTsx>
+          <PlayPause waits={waits()} />
+          <ButtonIconTsx
+            tabIndex={TAB_INDEX}
+            disabled={!player.getSide(true, true).length}
+            aria-label={I18n.format('KeyboardShortcuts.Action.NextMedia', true)}
+            onClick={() => {
+              nextIcon.play();
+              player.next();
+            }}
+          >
+            {nextIcon.element}
+          </ButtonIconTsx>
         </div>
         <div class={styles.barEnd}>
           <ButtonIconTsx
-            icon="quote"
+            icon="message_text"
             class={styles.barWide}
             tabIndex={TAB_INDEX}
             aria-label={I18n.format('Pluma.Music.Lyrics', true)}
@@ -116,9 +114,9 @@ export default function PlayerBar() {
             aria-label={I18n.format('Forward', true)}
             onClick={shareCurrent}
           />
-          <div class={classNames(styles.barWide, styles.barVolume)}><VolumeLine /></div>
           <ButtonIconTsx
             icon="close"
+            class={styles.narrowOnly}
             tabIndex={TAB_INDEX}
             aria-label={I18n.format('Close', true)}
             onClick={closePlayer}
@@ -129,7 +127,7 @@ export default function PlayerBar() {
   );
 }
 
-/** The line of a wide bar, between its times */
+/** The line of a wide bar, under the names */
 function WideLine() {
   let line!: HTMLDivElement;
   const time = createPlayerTime(() => line);
@@ -137,7 +135,6 @@ function WideLine() {
   const shown = () => Math.min(moved() ?? time(), player.current.duration);
   return (
     <div class={styles.barWideLine} dir="ltr" ref={line}>
-      <span>{toHHMMSS(shown())}</span>
       <Slider
         value={time()}
         max={player.current.duration}
@@ -149,7 +146,6 @@ function WideLine() {
           player.seek(value);
         }}
       />
-      <span>{toHHMMSS(player.current.duration)}</span>
     </div>
   );
 }

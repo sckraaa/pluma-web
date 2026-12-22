@@ -12,6 +12,12 @@ const MIXES: {[kind: string]: LangPackKey} = {
   mix_new: 'Pluma.Music.Home.MixNew'
 };
 
+const MIX_TEXTS: {[kind: string]: LangPackKey} = {
+  mix_deeper: 'Pluma.Music.Home.MixDeeperText',
+  mix_recall: 'Pluma.Music.Home.MixRecallText',
+  mix_new: 'Pluma.Music.Home.MixNewText'
+};
+
 const GENRE_MIXES: {[kind: string]: LangPackKey} = {
   mix_genre_alternative: 'Pluma.Music.Home.MixGenreAlternative',
   mix_genre_blues: 'Pluma.Music.Home.MixGenreBlues',
@@ -35,7 +41,7 @@ export const CHART_KEYS: Record<ChartName, LangPackKey> = {
   pluma: 'Pluma.Music.Home.ChartPluma'
 };
 
-export type Mix = {kind: string, title: LangPackKey, tracks: Track[]};
+export type Mix = {kind: string, title: LangPackKey, text?: LangPackKey, tracks: Track[]};
 export type Chart = {name: ChartName, title: LangPackKey, tracks: Track[]};
 export type Pick =
   {type: 'mix', caption: LangPackKey, mix: Mix} |
@@ -75,7 +81,7 @@ export function readHome(sections: Section[]): HomeScreen {
   const screen: HomeScreen = {picks: [], recent: {albums: [], tracks: []}, genres, stations: [], newAlbums: [], artists: [], charts};
   for(const {kind, tracks = [], albums = [], artists = []} of sections) {
     if(MIXES[kind]) {
-      tracks.length && mixes.push({kind, title: MIXES[kind], tracks});
+      tracks.length && mixes.push({kind, title: MIXES[kind], text: MIX_TEXTS[kind], tracks});
     } else if(GENRE_MIXES[kind]) {
       tracks.length && genres.push({kind, title: GENRE_MIXES[kind], tracks});
     } else if(kind === 'recent') {

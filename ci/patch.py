@@ -8090,8 +8090,11 @@ def verify_music_schema(sources):
 # - a track plays in upstream's player as a local message. The bar over a chat
 #   opens the section's player from one, and has a button to send it on. Listening to it is reported by the section's own method and not by
 #   messages.reportMusicListen, which knows no such document;
-# - on a computer the section takes the whole window (the owner's decision): that is
-#   its own styles (music.module.scss) over upstream's column, and no edit.
+# - on a computer its sections stand in the left column and its pages where the chats
+#   open (the owner's decision): that is its own styles (music.module.scss) over the
+#   tabs of upstream's column. The chat under them is as good as closed (appImManager.ts):
+#   one opened from anywhere, the same one too, closes the section, and until then no key
+#   and no dragged file reaches it.
 MUSIC_SECTION_EDITS = (
     ("src/lib/appManagers/createManagers.ts",
      "import AppSavedMusicManager from '@appManagers/appSavedMusicManager';\n",
@@ -8203,7 +8206,8 @@ MUSIC_SECTION_EDITS = (
      "import {openSavedMusicTab} from '@components/savedMusicActions';\n",
      "import {openSavedMusicTab} from '@components/savedMusicActions';\n"
      "import {isMusicMid} from '@components/plumaMusic/message'; // pluma\n"
-     "import openPlayer, {shareCurrent} from '@components/plumaMusic/fullPlayer'; // pluma\n"),
+     "import openPlayer, {shareCurrent} from '@components/plumaMusic/fullPlayer'; // pluma\n"
+     "import ChatsBarCover from '@components/plumaMusic/chatsBarCover'; // pluma\n"),
     ("src/components/chat/audio.tsx",
      "    const mid = +plate.container.dataset.mid;\n",
      "    const mid = +plate.container.dataset.mid;\n"
@@ -8215,7 +8219,7 @@ MUSIC_SECTION_EDITS = (
     ("src/components/chat/audio.tsx",
      "            {volumeSelector.btn}\n",
      "            {/* pluma: a track of the Music section goes to a chat from here too */}\n"
-     "            <Show when={isSectionTrack()}>\n"
+     "            <Show when={sectionMid()}>\n"
      "              <Button.Icon\n"
      "                icon=\"forward\"\n"
      "                noRipple\n"
@@ -8224,17 +8228,56 @@ MUSIC_SECTION_EDITS = (
      "              />\n"
      "            </Show>\n"
      "            {volumeSelector.btn}\n"),
+    # The section's music has its cover here, and one speed: with no button of it the speed
+    # chosen for audio files would stay with no way back (the owner, 2026-12-22).
+    ("src/components/chat/audio.tsx",
+     "            {playbackRateButton.element}\n",
+     "            <Show when={!sectionMid()}>{playbackRateButton.element}</Show>{/* pluma */}\n"),
+    ("src/components/chat/audio.tsx",
+     "          <TopbarPlate.Content class={classNames('hover-effect', inert() && 'pinned-audio-content-inert')} ripple clickable disabled={inert()}>\n",
+     "          <Show when={sectionMid()}><ChatsBarCover mid={sectionMid()} /></Show>{/* pluma */}\n"
+     "          <TopbarPlate.Content class={classNames('hover-effect', inert() && 'pinned-audio-content-inert')} ripple clickable disabled={inert()}>\n"),
+    ("src/components/appMediaPlaybackController.ts",
+     "    this._playbackRate = this.playbackRates[mediaType];\n",
+     "    this._playbackRate = isMusicMid(message.mid) ? 1 : this.playbackRates[mediaType]; // pluma: the section's music has one speed\n"),
     ("src/components/chat/audio.tsx",
      "import {createSignal, JSX} from 'solid-js';\n",
      "import {createSignal, JSX, Show} from 'solid-js';\n"),
     ("src/components/chat/audio.tsx",
      "  const [inert, setInert] = createSignal(false);\n",
      "  const [inert, setInert] = createSignal(false);\n"
-     "  const [isSectionTrack, setIsSectionTrack] = createSignal(false); // pluma: a track of the Music section plays\n"),
+     "  const [sectionMid, setSectionMid] = createSignal<number>(); // pluma: the message of the track of the Music section that plays\n"),
     ("src/components/chat/audio.tsx",
      "    setInert(!isSavedMusic && isLocal);\n",
-     "    setIsSectionTrack(isMusicMid(message.mid)); // pluma\n"
-     "    setInert(!isSavedMusic && isLocal && !isSectionTrack());\n"),
+     "    setSectionMid(isMusicMid(message.mid) ? message.mid : undefined); // pluma\n"
+     "    setInert(!isSavedMusic && isLocal && !sectionMid());\n"),
+    ("src/lib/appImManager.ts",
+     "import useLockScreenShortcut from '@appManagers/utils/useLockScreenShortcut';\n",
+     "import useLockScreenShortcut from '@appManagers/utils/useLockScreenShortcut';\n"
+     "import {coversChats, leaveForChat} from '@components/plumaMusic/shell'; // pluma\n"),
+    ("src/lib/appImManager.ts",
+     "    if(peerId === NULL_PEER_ID || !peerId) {\n"
+     "      return;\n"
+     "    }\n\n"
+     "    peerId = options.peerId = await this.getPeerMigratedTo(peerId) || peerId;\n",
+     "    if(peerId === NULL_PEER_ID || !peerId) {\n"
+     "      return;\n"
+     "    }\n\n"
+     "    leaveForChat(); // pluma: the Music section of a wide window lies over the chats\n"
+     "    peerId = options.peerId = await this.getPeerMigratedTo(peerId) || peerId;\n"),
+    ("src/lib/appImManager.ts",
+     "    return !mediaSizes.isMobile || this.tabId === APP_TABS.CHAT;\n",
+     "    if(coversChats()) return false; // pluma: the Music section of a wide window\n"
+     "    return !mediaSizes.isMobile || this.tabId === APP_TABS.CHAT;\n"),
+    ("src/lib/appImManager.ts",
+     "        (Modes.a11y && shouldPreserveKeyboardFocus(e)) ||\n"
+     "        overlayCounter.isOverlayActive ||\n",
+     "        (Modes.a11y && shouldPreserveKeyboardFocus(e)) ||\n"
+     "        coversChats() || // pluma\n"
+     "        overlayCounter.isOverlayActive ||\n"),
+    ("src/lib/appImManager.ts",
+     "    const good = !(!peerId || overlayCounter.isOverlayActive ||",
+     "    const good = !(!peerId || coversChats() /* pluma */ || overlayCounter.isOverlayActive ||"),
 )
 # What the section's sources rely on in upstream: a local message plays without a
 # chat, the media of a message is removed once another plays, the queue is asked
