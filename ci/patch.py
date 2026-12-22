@@ -13,12 +13,16 @@ Standard library only, so the CI and a developer machine run it as is.
 
 import argparse
 import base64
+import fnmatch
 import hashlib
 import ipaddress
 import json
 import pathlib
 import re
 import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import music as music_catalog  # noqa: E402
 
 # Telegram's networks (https://core.telegram.org/resources/cidr.txt): the
 # datacenter addresses tweb carries for its HTTP transport, and any other a
@@ -2003,6 +2007,12 @@ def patch(tree, c):
     # "@all" in groups.
     mention_all(tree)
 
+    # The sources and the strings of the Music section.
+    music(tree)
+    music_schema(tree)
+    music_section(tree)
+    music_chats(tree)
+
 
 def verify(tree, c):
     """Checks the result independently of how the edits were made."""
@@ -2150,6 +2160,10 @@ def verify(tree, c):
     verify_premium_gradient(tree, sources)
     verify_strings(sources)
     verify_mention_all(sources)
+    verify_music(tree, sources)
+    verify_music_schema(sources)
+    verify_music_section(tree, sources)
+    verify_music_chats(tree)
 
 
 
@@ -5411,8 +5425,10 @@ CDN_HTTPS_EDITS = (
      "            lang_code: initConnectionParams.langCode,\n"
      "            query: (serializer: TLSerialization) => {\n",
      "            lang_code: initConnectionParams.langCode,\n"
-     "            // pluma: this client takes large files from the server's HTTPS CDN (cdnHttps.ts).\n"
-     "            params: {_: 'jsonObject', value: [{_: 'jsonObjectValue', key: 'pluma_cdn', value: {_: 'jsonNumber', value: 1}}]},\n"
+     "            // pluma: this client takes large files from the server's HTTPS CDN (cdnHttps.ts), and says which\n"
+     "            // schema of the Music section it shows (plumaMusic/schema.ts).\n"
+     "            params: {_: 'jsonObject', value: [{_: 'jsonObjectValue', key: 'pluma_cdn', value: {_: 'jsonNumber', value: 1}}, "
+     "...getMusicInitParams()]},\n"
      "            query: (serializer: TLSerialization) => {\n"),
 )
 
@@ -7678,6 +7694,1037 @@ def verify_mention_all(sources):
     for key, english in MENTION_ALL_STRINGS.items():
         if lang.count(f"  '{key}': '{english}',\n") != 1:
             raise PatchError(f"src/lang.ts: {key} is not there once with its English")
+
+
+# --- Music ---------------------------------------------------------------------
+# The Music section (task 128 of the server repository, ADR 0077 section 11):
+# its sources are files of music/web, which go to MUSIC_DIR as they are, and
+# its texts are keys of music/strings.json, the table of the five clients,
+# which go into lang.ts in English; the server's language pack has the other
+# languages (pkg/langpack own.json and patchkeys.json, webk). The build's
+# typecheck compiles the catalog with the rest (pnpm run typecheck: tsc over
+# every source, as tsconfig.json names no "include" or "files"). ci/music.py
+# keeps any address but Pluma's out of it and out of the texts.
+MUSIC_DIR = "src/components/plumaMusic"
+MUSIC_READERS = {".ts": "ts", ".tsx": "ts", ".scss": "scss"}
+MUSIC_BUNDLED = ("en",)
+MUSIC_LANG = "src/lang.ts"
+MUSIC_LANG_ANCHOR = "\n  'Apply': 'Apply'\n};\n"
+MUSIC_LANG_HEAD = "  // pluma: the Music section (ADR 0077 of the server)\n"
+MUSIC_TSCONFIG = "tsconfig.json"
+
+
+def music_sources():
+    """The catalog and the client's strings, checked (ci/music.py)."""
+    try:
+        return (music_catalog.catalog_files("web", MUSIC_READERS),
+                music_catalog.strings("webk", MUSIC_BUNDLED))
+    except music_catalog.CatalogError as e:
+        raise PatchError(str(e)) from None
+
+
+def music_lang_entry(key, english):
+    escaped = english.replace("\\", "\\\\").replace("'", "\\'")
+    return f"  '{key}': '{escaped}',\n"
+
+
+def jsonc(text):
+    """JSON with comments and trailing commas, as tsconfig.json is."""
+    out, i, quoted = [], 0, False
+    while i < len(text):
+        c = text[i]
+        if quoted:
+            # In a string: an escape is two characters, a quote ends it.
+            step = 2 if c == "\\" else 1
+            out.append(text[i:i + step])
+            i += step
+            quoted = c != '"'
+            continue
+        if text.startswith("//", i):
+            end = text.find("\n", i)
+            i = len(text) if end < 0 else end
+            continue
+        if text.startswith("/*", i):
+            end = text.find("*/", i + 2)
+            if end < 0:
+                raise PatchError("tsconfig.json: an unterminated comment")
+            i = end + 2
+            continue
+        quoted = c == '"'
+        out.append(c)
+        i += 1
+    return json.loads(re.sub(r",(\s*[}\]])", r"\1", "".join(out)))
+
+
+def verify_music_typecheck(tree):
+    """tsc of the build reads every file of the catalog."""
+    try:
+        conf = jsonc(tree.read(MUSIC_TSCONFIG))
+    except ValueError as e:
+        raise PatchError(f"{MUSIC_TSCONFIG}: {e}") from None
+    for key in ("include", "files"):
+        if key in conf:
+            raise PatchError(f"{MUSIC_TSCONFIG}: names {key!r}; the typecheck may leave {MUSIC_DIR} out")
+    if (conf.get("compilerOptions") or {}).get("noEmit") is not True:
+        raise PatchError(f"{MUSIC_TSCONFIG}: the typecheck emits; upstream changed it")
+    probe = f"{MUSIC_DIR}/index.ts"
+    for pattern in conf.get("exclude", []):
+        pattern = pattern.rstrip("/")
+        if (probe == pattern or probe.startswith(pattern + "/") or fnmatch.fnmatchcase(probe, pattern)
+                or fnmatch.fnmatchcase(probe, pattern + "/*") or fnmatch.fnmatchcase(probe, pattern + "/**")):
+            raise PatchError(f"{MUSIC_TSCONFIG}: excludes {MUSIC_DIR} ({pattern!r})")
+
+
+def music(tree):
+    files, entries = music_sources()
+    base = tree.root / MUSIC_DIR
+    if base.exists() and any(p.is_file() for p in base.rglob("*")):
+        raise PatchError(f"{MUSIC_DIR}: already there; upstream has a directory of that name")
+    for rel, text in files:
+        (base / rel).parent.mkdir(parents=True, exist_ok=True)
+        tree.write(f"{MUSIC_DIR}/{rel}", text)
+    for key, _ in entries:
+        tree.expect(MUSIC_LANG, f"  '{key}': ", 0)
+    if entries:
+        tree.replace(MUSIC_LANG, MUSIC_LANG_ANCHOR,
+                     "\n" + MUSIC_LANG_HEAD + "".join(music_lang_entry(key, text["en"]) for key, text in entries)
+                     + MUSIC_LANG_ANCHOR)
+
+
+def verify_music(tree, sources):
+    files, entries = music_sources()
+    base = tree.root / MUSIC_DIR
+    present = sorted(p.relative_to(base).as_posix() for p in base.rglob("*") if p.is_file()) if base.is_dir() else []
+    if present != [rel for rel, _ in files]:
+        raise PatchError(f"{MUSIC_DIR}: holds {present}, the catalog {[rel for rel, _ in files]}")
+    keys = music_catalog.table_keys()
+    for rel, text in files:
+        found = tree.read(f"{MUSIC_DIR}/{rel}")
+        if found != text:
+            raise PatchError(f"{MUSIC_DIR}/{rel}: not the file of music/web")
+        try:
+            music_catalog.check_file(f"{MUSIC_DIR}/{rel}", found, music_catalog.reader_of(rel, MUSIC_READERS), keys)
+        except music_catalog.CatalogError as e:
+            raise PatchError(str(e)) from None
+    lang = sources[MUSIC_LANG]
+    for key, text in entries:
+        if lang.count(f"  '{key}': ") != 1 or music_lang_entry(key, text["en"]) not in lang:
+            raise PatchError(f"{MUSIC_LANG}: {key} is not there once with its English")
+    verify_music_typecheck(tree)
+
+
+# --- The Music section's schema --------------------------------------------------
+# Task 143 of the server repository (ADR 0077, sections 6 and 8). The section has
+# constructors and methods of its own, which no layer of Telegram has:
+# music/pluma_own.tl is the server's file of them (tools/tllayergen/schema), kept
+# here as it is. The edits (lines of the pinned tweb):
+# - schema.ts, which the serializer and the deserializer read (tl_utils.ts), gets
+#   the lines as upstream's src/scripts/format_schema.js writes them, and layer.d.ts
+#   their types as its generate_mtproto_types.js does; ci/patch_test.py runs that
+#   generator and compares. The layer stays Telegram's.
+# - networker.ts sends initConnection from one place, wrapApiCall (419-446), for
+#   every worker, account, datacenter and kind of connection (client, upload,
+#   download, a temporary key's own), and each networker starts with its connection
+#   not inited (192, 423): every run says its params anew. The edit of the HTTPS CDN
+#   above has them, getMusicInitParams of music/web/schema.ts among them:
+#   MUSIC_CAPABILITY, or nothing while it is 0, a build that cannot show the
+#   section's media.
+# - Between runs tweb keeps no history, only the chats with their last messages
+#   (dialogs.ts 1208, 283-318), and a hidden message is kept as an unsupported one.
+#   loadState.ts compares the capability the state was kept with, and when it is
+#   another one it drops the kept chats, which are then loaded from the server: the
+#   same steps as upstream's own for a build before 677 (218-223). The state's
+#   key starts with 0, what every build before the section knew.
+# How the section's media are drawn is among the edits of the chats below
+# (MUSIC_CHAT_EDITS).
+MUSIC_SCHEMA = music_catalog.ROOT / "music" / "pluma_own.tl"
+MUSIC_SCHEMA_TS = f"{MUSIC_DIR}/schema.ts"
+MUSIC_CAPABILITY = re.compile(r"(?m)^export const MUSIC_CAPABILITY: number = (\d+);$")
+SCHEMA_TS = "src/lib/mtproto/schema.ts"
+LAYER_TS = "src/layer.d.ts"
+LOAD_STATE = "src/lib/appManagers/utils/state/loadState.ts"
+STATE_TS = "src/config/state.ts"
+MUSIC_LINE = re.compile(r"([\w.]+)#([0-9a-f]{8})((?: \w+:[\w.<>?#]+)*) = ([\w.<>]+);")
+MUSIC_SCHEMA_EDITS = (
+    (NETWORKER,
+     "import Schema from '@lib/mtproto/schema';\n",
+     "import Schema from '@lib/mtproto/schema';\n"
+     "import {getMusicInitParams} from '@components/plumaMusic/schema'; // pluma\n"),
+    (STATE_TS,
+     "export type State = {\n",
+     "export type State = {\n"
+     "  // pluma: the version of the Music section's schema the state was kept with (loadState.ts)\n"
+     "  plumaMusicSchema: number,\n"),
+    (STATE_TS,
+     "export const STATE_INIT: State = {\n",
+     "export const STATE_INIT: State = {\n"
+     "  plumaMusicSchema: 0, // pluma: of a build before the Music section\n"),
+    (LOAD_STATE,
+     "import AppStorage from '@lib/storage';\n",
+     "import AppStorage from '@lib/storage';\n"
+     "import {MUSIC_CAPABILITY} from '@components/plumaMusic/schema'; // pluma\n"),
+    (LOAD_STATE,
+     "    if(compareVersion(writer.state.version, STATE_VERSION) !== 0) {\n",
+     "    // pluma: another version of the Music section's schema than the one the chats were kept with: the last\n"
+     "    // message of a chat may be one the server hid from that build, so the chats are loaded anew, once\n"
+     "    if(writer.state.plumaMusicSchema !== MUSIC_CAPABILITY) {\n"
+     "      writer.resetStorages.set('dialogs', []);\n"
+     "      writer.push('allDialogsLoaded', copy(STATE_INIT.allDialogsLoaded));\n"
+     "      writer.push('pinnedOrders', copy(STATE_INIT.pinnedOrders));\n"
+     "      writer.push('plumaMusicSchema', MUSIC_CAPABILITY);\n"
+     "    }\n\n"
+     "    if(compareVersion(writer.state.version, STATE_VERSION) !== 0) {\n"),
+)
+# What the section relies on in upstream: how a media it does not know is drawn,
+# and the last message of a chat as it is kept.
+MUSIC_SCHEMA_USES = (
+    ("src/components/chat/bubbles.ts",
+     "          context.mediaRequiresMessageDiv = true;\n"
+     "          messageDiv.replaceChildren(i18n(UNSUPPORTED_LANG_PACK_KEY));\n"),
+    ("src/components/wrappers/messageForReply.ts",
+     "          addPart(UNSUPPORTED_LANG_PACK_KEY);\n          options.text = '';\n"),
+    ("src/lib/storages/dialogs.ts", "        this.appMessagesManager.saveMessages([dialog.topMessage]);\n"),
+    (NETWORKER, "    if(!this.connectionInited) { // this will call once for each new session\n"),
+)
+_TL_TYPES = {"#": "number", "int": "number", "long": "string | number", "string": "string", "Bool": "boolean"}
+
+
+def music_schema_lines(text=None):
+    """(constructors, methods) of music/pluma_own.tl, each a list of
+    (name, id, [(field, type)], result)."""
+    out = ([], [])
+    methods = False
+    for line in (MUSIC_SCHEMA.read_text(encoding="utf-8") if text is None else text).splitlines():
+        if line == "---functions---":
+            methods = True
+        elif line and not line.startswith("//"):
+            m = MUSIC_LINE.fullmatch(line)
+            if not m:
+                raise PatchError(f"music/pluma_own.tl: cannot read {line[:80]!r}")
+            out[methods].append((m.group(1), int(m.group(2), 16),
+                                 [tuple(f.split(":", 1)) for f in m.group(3).split()], m.group(4)))
+    if not out[0] or not out[1]:
+        raise PatchError("music/pluma_own.tl: not constructors and then methods")
+    return out
+
+
+def music_schema_json(kind, lines):
+    """The lines as schema.ts has them: compact JSON, the ids as signed numbers."""
+    return "".join("," + json.dumps({"id": number - (1 << 32) if number >= 1 << 31 else number, kind: name,
+                                     "params": [{"name": n, "type": t} for n, t in fields], "type": result},
+                                    separators=(",", ":"))
+                   for name, number, fields, result in lines)
+
+
+def _ts_name(name, capital):
+    """A TL name as generate_mtproto_types.js writes it (camelizeName)."""
+    if "." in name and capital:
+        name = name[0].upper() + name[1:]
+    return re.sub(r"\..", lambda m: m.group(0)[1].upper(), name)
+
+
+def _ts_type(kind):
+    """A TL type as generate_mtproto_types.js writes it (processParamType)."""
+    kind = kind.partition("?")[2] or kind
+    if kind.startswith("Vector<"):
+        return f"Array<{_ts_type(kind[7:-1])}>"
+    if kind in _TL_TYPES:
+        return _TL_TYPES[kind]
+    if not re.fullmatch(r"(?:[a-z]\w*\.)?[A-Z]\w*", kind):
+        raise PatchError(f"music/pluma_own.tl: no TypeScript type for {kind!r}")
+    return _ts_name(kind, True)
+
+
+def _ts_fields(fields, indent, flags):
+    """The fields of a constructor, whose true ones go to pFlags (flags), or
+    of a method."""
+    out, true = [], []
+    for name, kind in fields:
+        optional = "?" if "?" in kind or name == "flags" else ""
+        if flags and kind.endswith("?true"):
+            if not true:
+                out.append(true)
+            true.append(f"{indent}  {name}?: true")
+        else:
+            out.append(f"{indent}{name}{optional}: {'boolean' if kind.endswith('?true') else _ts_type(kind)}")
+    return [f"{indent}pFlags: Partial<{{\n" + "".join(f"{f},\n" for f in x) + f"{indent}}}>" if x is true else x for x in out]
+
+
+def _ts_constructor(name, fields):
+    lines = [f"    _: '{name}'", *_ts_fields(fields, "    ", True)]
+    return f"  export type {_ts_name(name, False)} = {{\n" + ",\n".join(lines) + "\n  };"
+
+
+def music_layer(text):
+    """layer.d.ts with the section's types: its own, and its constructors in
+    the types of Telegram they join."""
+    constructors, methods = music_schema_lines()
+    types = {}
+    for name, _, fields, result in constructors:
+        types.setdefault(result, []).append((name, fields))
+    own = []
+    for result, found in types.items():
+        ts = _ts_name(result, True)
+        union = " | ".join(f"{ts}.{_ts_name(name, False)}" for name, _ in found)
+        bodies = "\n\n".join(_ts_constructor(name, fields) for name, fields in found)
+        head = re.search(rf"(?m)^export type {ts} = [^;\n]*(?=;$)", text)
+        if not head:
+            own.append(f"/** pluma: the Music section, music/pluma_own.tl of pluma-web */\nexport type {ts} = {union};\n\n"
+                       f"export namespace {ts} {{\n{bodies}\n}}\n\n")
+            continue
+        if "Pluma" in ts:
+            raise PatchError(f"{LAYER_TS}: upstream has the type {ts}")
+        text = f"{text[:head.end()]} | {union}{text[head.end():]}"
+        start = text.find(f"\nexport namespace {ts} {{\n", head.end())
+        end = text.find("\n}\n", start)
+        if start < 0 or end < 0:
+            raise PatchError(f"{LAYER_TS}: no namespace {ts}")
+        text = f"{text[:end]}\n\n{bodies}{text[end:]}"
+    requests = []
+    for name, _, fields, _ in methods:
+        requests.append(f"export type {_ts_name(name, True)} = {{\n" + ",\n".join(_ts_fields(fields, "  ", False)) + "\n};\n\n")
+    # The two maps, before which the types go and at whose end the names do.
+    for interface, before, entries in (
+        ("ConstructorDeclMap", own,
+         [f"  '{name}': {_ts_name(result, True)}.{_ts_name(name, False)},\n" for name, _, _, result in constructors]),
+        ("MethodDeclMap", requests,
+         [f"  '{name}': {{req: {_ts_name(name, True)}, res: {_ts_type(result)}}},\n" for name, _, _, result in methods]),
+    ):
+        head = f"export interface {interface} {{\n"
+        if text.count(head) != 1:
+            raise PatchError(f"{LAYER_TS}: {text.count(head)} interfaces {interface}, expected 1")
+        start = text.index(head)
+        end = text.index("\n}\n", start) + 1
+        text = text[:start] + "".join(before) + text[start:end] + "".join(entries) + text[end:]
+    return text
+
+
+def schema_json(text):
+    """(start, end, the schema) of the default export of schema.ts."""
+    found = re.search(r"(?m)^export default (\{.+\})(?= as )", text)
+    if not found:
+        raise PatchError(f"{SCHEMA_TS}: no schema; upstream changed the file")
+    return found.start(1), found.end(1), json.loads(found.group(1))
+
+
+def music_capability(text):
+    """The version of the capability the catalog declares; 0 is none."""
+    found = MUSIC_CAPABILITY.findall(text)
+    if len(found) != 1:
+        raise PatchError(f"{MUSIC_SCHEMA_TS}: {len(found)} definitions of MUSIC_CAPABILITY")
+    version = int(found[0])
+    known = [int(v) for v in re.findall(r"(?m)^// capability: music (\d+)$", MUSIC_SCHEMA.read_text(encoding="utf-8"))]
+    if version > max(known, default=0):
+        raise PatchError(f"{MUSIC_SCHEMA_TS}: MUSIC_CAPABILITY {version}, music/pluma_own.tl has {known}")
+    return version
+
+
+def music_schema(tree):
+    constructors, methods = music_schema_lines()
+    text = tree.read(SCHEMA_TS)
+    start, end, schema = schema_json(text)
+    taken = {x["id"] % (1 << 32) for part in ("MTProto", "API") for kind in ("constructors", "methods")
+             for x in schema[part][kind]}
+    names = {x[key] for part in ("MTProto", "API") for kind, key in (("constructors", "predicate"), ("methods", "method"))
+             for x in schema[part][kind]}
+    for name, number, _, _ in constructors + methods:
+        if name in names or number in taken:
+            raise PatchError(f"{SCHEMA_TS}: upstream has {name} or its id {number:08x}")
+    api = text.index('"API":{"constructors":[', start)
+    functions = text.index('],"methods":[', api)
+    close = text.index(']},"layer":', functions)
+    text = (text[:functions] + music_schema_json("predicate", constructors) + text[functions:close]
+            + music_schema_json("method", methods) + text[close:])
+    tree.write(SCHEMA_TS, text)
+    tree.write(LAYER_TS, music_layer(tree.read(LAYER_TS)))
+    for rel, use in MUSIC_SCHEMA_USES:
+        tree.expect(rel, use)
+    for rel, old, new in MUSIC_SCHEMA_EDITS:
+        tree.replace(rel, old, new)
+
+
+def verify_music_schema(sources):
+    constructors, methods = music_schema_lines()
+    _, _, schema = schema_json(sources[SCHEMA_TS])
+    for kind, key, lines in (("constructors", "predicate", constructors), ("methods", "method", methods)):
+        found = [(x[key], x["id"] % (1 << 32), [(p["name"], p["type"]) for p in x["params"]], x["type"])
+                 for x in schema["API"][kind] if re.search("(?i)pluma", x[key])]
+        if found != lines:
+            raise PatchError(f"{SCHEMA_TS}: the {kind} of the Music section are not those of music/pluma_own.tl")
+        ids = [x["id"] for x in schema["API"][kind]]
+        if len(set(ids)) != len(ids):
+            raise PatchError(f"{SCHEMA_TS}: two {kind} of one id")
+    for name, _, _, result in constructors:
+        if sources[LAYER_TS].count(f"\n  '{name}': {_ts_name(result, True)}.{_ts_name(name, False)},\n") != 1:
+            raise PatchError(f"{LAYER_TS}: {name} is not there once")
+    for name, _, _, _ in methods:
+        if sources[LAYER_TS].count(f"\n  '{name}': {{req: ") != 1:
+            raise PatchError(f"{LAYER_TS}: {name} is not there once")
+    for rel, old, new in MUSIC_SCHEMA_EDITS:
+        if sources[rel].count(new) != 1 or sources[rel].count(old) != new.count(old):
+            raise PatchError(f"{rel}: the schema of the Music section, {new.strip().splitlines()[-1].strip()!r}, is not there")
+    for rel, use in MUSIC_SCHEMA_USES:
+        if sources[rel].count(use) != 1:
+            raise PatchError(f"{rel}: {use.strip()!r} is not there; the Music section's media rely on it")
+    music_capability(sources[MUSIC_SCHEMA_TS])
+    # One initConnection, with the capability in its params; the param in the catalog alone.
+    sent = {rel: n for rel, text in sources.items() if (n := text.count("storeMethod('initConnection'"))}
+    if sent != {NETWORKER: 1} or sources[NETWORKER].count("...getMusicInitParams()]},\n") != 1:
+        raise PatchError(f"{NETWORKER}: initConnection is sent from {sent or 'nowhere'}, "
+                         "expected here once with the Music section's capability")
+    said = {rel: n for rel, text in sources.items() if (n := text.count("key: 'pluma_music'"))}
+    if said != {MUSIC_SCHEMA_TS: 1}:
+        raise PatchError(f"pluma_music is said in {said or 'no file'}, expected {MUSIC_SCHEMA_TS} once")
+
+
+# --- The Music section in the app -------------------------------------------------
+# How upstream's own files take the section in (tasks 144-148 of the server
+# repository, ADR 0077 sections 10 and 11; lines of the pinned tweb):
+# - its methods are a manager of the worker beside the others (createManagers.ts,
+#   manager.ts), which tells the tabs of a change of the library by an event;
+# - a document of a track has a reference of a few hours: its context asks the
+#   section for the track anew (references.ts 319-433, FILE_REFERENCE_EXPIRED);
+# - the section opens from the main menu and, while the strip of folders is on,
+#   from an icon there under the menu's; both only where isMusicShown (schema.ts)
+#   says so. Web K has no tab bar, so Contacts stay where they are, in the menu;
+# - a track plays in upstream's player as a local message. The bar over a chat
+#   opens the section's player from one, and has a button to send it on. Listening to it is reported by the section's own method and not by
+#   messages.reportMusicListen, which knows no such document;
+# - on a computer its sections stand in the left column and its pages where the chats
+#   open (the owner's decision): that is its own styles (music.module.scss) over the
+#   tabs of upstream's column. The chat under them is as good as closed (appImManager.ts):
+#   one opened from anywhere, the same one too, closes the section, and until then no key
+#   and no dragged file reaches it.
+MUSIC_SECTION_EDITS = (
+    ("src/lib/appManagers/createManagers.ts",
+     "import AppSavedMusicManager from '@appManagers/appSavedMusicManager';\n",
+     "import AppSavedMusicManager from '@appManagers/appSavedMusicManager';\n"
+     "import AppPlumaMusicManager from '@components/plumaMusic/manager'; // pluma\n"),
+    ("src/lib/appManagers/createManagers.ts",
+     "    appSavedMusicManager: new AppSavedMusicManager,\n",
+     "    appSavedMusicManager: new AppSavedMusicManager,\n"
+     "    appPlumaMusicManager: new AppPlumaMusicManager, // pluma\n"),
+    ("src/lib/appManagers/manager.ts",
+     "import type AppSavedMusicManager from '@appManagers/appSavedMusicManager';\n",
+     "import type AppSavedMusicManager from '@appManagers/appSavedMusicManager';\n"
+     "import type AppPlumaMusicManager from '@components/plumaMusic/manager'; // pluma\n"),
+    ("src/lib/appManagers/manager.ts",
+     "  protected appSavedMusicManager: AppSavedMusicManager;\n",
+     "  protected appSavedMusicManager: AppSavedMusicManager;\n"
+     "  protected appPlumaMusicManager: AppPlumaMusicManager; // pluma\n"),
+    ("src/lib/rootScope.ts",
+     "  'saved_music_update': {peerId: PeerId},\n",
+     "  'saved_music_update': {peerId: PeerId},\n"
+     "  'pluma_music_library': void, // pluma: the library of the Music section changed, here or on another device\n"),
+    ("src/lib/storages/references.ts",
+     "  ReferenceContext.referenceContextSavedMusic |\n",
+     "  ReferenceContext.referenceContextSavedMusic |\n"
+     "  ReferenceContext.referenceContextPlumaTrack | // pluma\n"),
+    ("src/lib/storages/references.ts",
+     "  /** The media of a rich draft: a topic's, or a monoforum thread's, under `threadId` */\n",
+     "  /** pluma: a track of the Music section, whose document plumaMusic.getTrackFile gives */\n"
+     "  export type referenceContextPlumaTrack = {\n"
+     "    type: 'plumaTrack',\n"
+     "    trackId: string | number,\n"
+     "    /** its video, which plumaMusic.getTrackClip gives */\n"
+     "    isClip?: boolean\n"
+     "  };\n\n"
+     "  /** The media of a rich draft: a topic's, or a monoforum thread's, under `threadId` */\n"),
+    ("src/lib/storages/references.ts",
+     "      case 'draft':\n",
+     "      case 'plumaTrack': // pluma\n"
+     "        return context.isClip ?\n"
+     "          this.appPlumaMusicManager.getTrackClip(context.trackId) :\n"
+     "          this.appPlumaMusicManager.getTrackFile(context.trackId);\n\n"
+     "      case 'draft':\n"),
+    (STATE_TS,
+     "  plumaMusicSchema: number,\n",
+     "  plumaMusicSchema: number,\n"
+     "  // pluma: what was searched for in the Music section, the last first\n"
+     "  plumaMusicSearches: string[],\n"
+     "  // pluma: whether the section's player goes on with a radio after the queue\n"
+     "  plumaMusicAutoplay: boolean,\n"),
+    (STATE_TS,
+     "  plumaMusicSchema: 0, // pluma: of a build before the Music section\n",
+     "  plumaMusicSchema: 0, // pluma: of a build before the Music section\n"
+     "  plumaMusicSearches: [], // pluma\n"
+     "  plumaMusicAutoplay: true, // pluma\n"),
+    ("src/components/sidebarLeft/index.ts",
+     "import {AppContactsTab} from '@components/solidJsTabs/tabs';\n",
+     "import {AppContactsTab} from '@components/solidJsTabs/tabs';\n"
+     "import {AppPlumaMusicTab, isMusicShown, MusicPage, openMusicTab} from '@components/plumaMusic'; // pluma\n"),
+    ("src/components/sidebarLeft/index.ts",
+     "        }, 0);\n"
+     "      },\n"
+     "      separator: true\n"
+     "    }, btnArchive, {\n",
+     "        }, 0);\n"
+     "      },\n"
+     "      separator: true\n"
+     "    }, {\n"
+     "      // pluma: the Music section (ADR 0077 of the server)\n"
+     "      icon: 'note',\n"
+     "      text: 'Pluma.Music.Title',\n"
+     "      onClick: () => this.openMusic(),\n"
+     "      verify: async() => isMusicShown(await apiManagerProxy.getAppConfig())\n"
+     "    }, btnArchive, {\n"),
+    ("src/components/sidebarLeft/index.ts",
+     "  public openArchiveTab() {\n",
+     "  // pluma: the Music section; pressed again under its own pages it goes back to its first screen\n"
+     "  public async openMusic(page?: MusicPage) {\n"
+     "    if(!this.getTab(AppPlumaMusicTab)) this.closeEverythingInside() && await pause(200);\n"
+     "    await openMusicTab(this, page);\n"
+     "  }\n\n"
+     "  public openArchiveTab() {\n"),
+    ("src/components/sidebarLeft/foldersSidebarContent/index.tsx",
+     "import {getFolderTitle} from '@components/sidebarLeft/foldersSidebarContent/utils';\n",
+     "import {getFolderTitle} from '@components/sidebarLeft/foldersSidebarContent/utils';\n"
+     "import {isMusicShown} from '@components/plumaMusic/schema'; // pluma\n"
+     "import {useAppConfig} from '@stores/appState'; // pluma\n"),
+    ("src/components/sidebarLeft/foldersSidebarContent/index.tsx",
+     "      <div class=\"folders-sidebar__scrollable-position\">\n",
+     "      {/* pluma: the Music section, always one press away (ADR 0077 of the server) */}\n"
+     "      <Show when={isMusicShown(useAppConfig())}>\n"
+     "        <FolderItem\n"
+     "          class=\"folders-sidebar__menu-button\"\n"
+     "          icon=\"note\"\n"
+     "          aria-label={I18n.format('Pluma.Music.Title', true)}\n"
+     "          onClick={() => appSidebarLeft.openMusic()}\n"
+     "        />\n"
+     "      </Show>\n\n"
+     "      <div class=\"folders-sidebar__scrollable-position\">\n"),
+    ("src/components/appMediaPlaybackController.ts",
+     "import MusicListenTracker from '@helpers/musicListenTracker';\n",
+     "import MusicListenTracker from '@helpers/musicListenTracker';\n"
+     "import {isMusicMid} from '@components/plumaMusic/message'; // pluma\n"),
+    ("src/components/appMediaPlaybackController.ts",
+     "      this.musicListenTracker.onPlay(details);\n",
+     "      // pluma: a track of the Music section is reported by the section's own method\n"
+     "      if(isMusicMid(details.message.mid)) this.musicListenTracker.finish();\n"
+     "      else this.musicListenTracker.onPlay(details);\n"),
+    ("src/components/chat/audio.tsx",
+     "import {openSavedMusicTab} from '@components/savedMusicActions';\n",
+     "import {openSavedMusicTab} from '@components/savedMusicActions';\n"
+     "import {isMusicMid} from '@components/plumaMusic/message'; // pluma\n"
+     "import openPlayer, {shareCurrent} from '@components/plumaMusic/fullPlayer'; // pluma\n"
+     "import ChatsBarCover from '@components/plumaMusic/chatsBarCover'; // pluma\n"),
+    ("src/components/chat/audio.tsx",
+     "    const mid = +plate.container.dataset.mid;\n",
+     "    const mid = +plate.container.dataset.mid;\n"
+     "    // pluma: a track of the Music section opens the section's full player\n"
+     "    if(isMusicMid(mid)) {\n"
+     "      openPlayer();\n"
+     "      return;\n"
+     "    }\n\n"),
+    ("src/components/chat/audio.tsx",
+     "            {volumeSelector.btn}\n",
+     "            {/* pluma: a track of the Music section goes to a chat from here too */}\n"
+     "            <Show when={sectionMid()}>\n"
+     "              <Button.Icon\n"
+     "                icon=\"forward\"\n"
+     "                noRipple\n"
+     "                aria-label={I18n.format('Forward', true)}\n"
+     "                onClick={(e) => { cancelEvent(e); shareCurrent(); }}\n"
+     "              />\n"
+     "            </Show>\n"
+     "            {volumeSelector.btn}\n"),
+    # The section's music has its cover here, and one speed: with no button of it the speed
+    # chosen for audio files would stay with no way back (the owner, 2026-12-22).
+    ("src/components/chat/audio.tsx",
+     "            {playbackRateButton.element}\n",
+     "            <Show when={!sectionMid()}>{playbackRateButton.element}</Show>{/* pluma */}\n"),
+    ("src/components/chat/audio.tsx",
+     "          <TopbarPlate.Content class={classNames('hover-effect', inert() && 'pinned-audio-content-inert')} ripple clickable disabled={inert()}>\n",
+     "          <Show when={sectionMid()}><ChatsBarCover mid={sectionMid()} /></Show>{/* pluma */}\n"
+     "          <TopbarPlate.Content class={classNames('hover-effect', inert() && 'pinned-audio-content-inert')} ripple clickable disabled={inert()}>\n"),
+    ("src/components/appMediaPlaybackController.ts",
+     "    this._playbackRate = this.playbackRates[mediaType];\n",
+     "    this._playbackRate = isMusicMid(message.mid) ? 1 : this.playbackRates[mediaType]; // pluma: the section's music has one speed\n"),
+    ("src/components/chat/audio.tsx",
+     "import {createSignal, JSX} from 'solid-js';\n",
+     "import {createSignal, JSX, Show} from 'solid-js';\n"),
+    ("src/components/chat/audio.tsx",
+     "  const [inert, setInert] = createSignal(false);\n",
+     "  const [inert, setInert] = createSignal(false);\n"
+     "  const [sectionMid, setSectionMid] = createSignal<number>(); // pluma: the message of the track of the Music section that plays\n"),
+    ("src/components/chat/audio.tsx",
+     "    setInert(!isSavedMusic && isLocal);\n",
+     "    setSectionMid(isMusicMid(message.mid) ? message.mid : undefined); // pluma\n"
+     "    setInert(!isSavedMusic && isLocal && !sectionMid());\n"),
+    ("src/lib/appImManager.ts",
+     "import useLockScreenShortcut from '@appManagers/utils/useLockScreenShortcut';\n",
+     "import useLockScreenShortcut from '@appManagers/utils/useLockScreenShortcut';\n"
+     "import {coversChats, leaveForChat} from '@components/plumaMusic/shell'; // pluma\n"),
+    ("src/lib/appImManager.ts",
+     "    if(peerId === NULL_PEER_ID || !peerId) {\n"
+     "      return;\n"
+     "    }\n\n"
+     "    peerId = options.peerId = await this.getPeerMigratedTo(peerId) || peerId;\n",
+     "    if(peerId === NULL_PEER_ID || !peerId) {\n"
+     "      return;\n"
+     "    }\n\n"
+     "    leaveForChat(); // pluma: the Music section of a wide window lies over the chats\n"
+     "    peerId = options.peerId = await this.getPeerMigratedTo(peerId) || peerId;\n"),
+    ("src/lib/appImManager.ts",
+     "    return !mediaSizes.isMobile || this.tabId === APP_TABS.CHAT;\n",
+     "    if(coversChats()) return false; // pluma: the Music section of a wide window\n"
+     "    return !mediaSizes.isMobile || this.tabId === APP_TABS.CHAT;\n"),
+    ("src/lib/appImManager.ts",
+     "        (Modes.a11y && shouldPreserveKeyboardFocus(e)) ||\n"
+     "        overlayCounter.isOverlayActive ||\n",
+     "        (Modes.a11y && shouldPreserveKeyboardFocus(e)) ||\n"
+     "        coversChats() || // pluma\n"
+     "        overlayCounter.isOverlayActive ||\n"),
+    ("src/lib/appImManager.ts",
+     "    const good = !(!peerId || overlayCounter.isOverlayActive ||",
+     "    const good = !(!peerId || coversChats() /* pluma */ || overlayCounter.isOverlayActive ||"),
+)
+# What the section's sources rely on in upstream: a local message plays without a
+# chat, the media of a message is removed once another plays, the queue is asked
+# for the next track, the timecode is set before the media loads.
+MUSIC_SECTION_USES = (
+    ("src/components/appMediaPlaybackController.ts",
+     "        } else if(!listLoader.repositionTo?.(mid, peerId)) {\n"),
+    ("src/components/appMediaPlaybackController.ts",
+     "      if(details?.clean) {\n        this.removeMedia(media);\n"),
+    ("src/components/appMediaPlaybackController.ts",
+     "      return listLoader.goRound(length, dispatchJump);\n"),
+    ("src/components/appMediaPlaybackController.ts",
+     "  public resolveWaitingForLoadMedia(peerId: PeerId, mid: number, isScheduled?: boolean, slot?: number) {\n"),
+    ("src/components/wrappers/fakeAudioMessage.ts",
+     "      local: true,\n"),
+)
+
+
+def verify_music_section(tree, sources):
+    for rel, old, new in MUSIC_SECTION_EDITS:
+        if tree.read(rel).count(new) != 1:
+            raise PatchError(f"{rel}: the Music section, {new.strip().splitlines()[-1].strip()!r}, is not there")
+    for rel, use in MUSIC_SECTION_USES:
+        if tree.read(rel).count(use) != 1:
+            raise PatchError(f"{rel}: {use.strip()!r} is not there; the Music section's player relies on it")
+    # Its doors open only behind the key of the app config and the capability.
+    gate = sources[MUSIC_SCHEMA_TS]
+    if gate.count("  return capability > 0 && !!(appConfig as ") != 1:
+        raise PatchError(f"{MUSIC_SCHEMA_TS}: isMusicShown is not both the app config's key and the capability")
+    opened = {rel for rel, text in sources.items() if ".openMusic(" in text or "openMusicTab(" in text}
+    expected = {"src/components/sidebarLeft/index.ts", "src/components/sidebarLeft/foldersSidebarContent/index.tsx",
+                f"{MUSIC_DIR}/index.ts",
+                # Pages of the section, from its player and from a message with its media.
+                f"{MUSIC_DIR}/fullPlayer.tsx", f"{MUSIC_DIR}/bubble.tsx"}
+    if opened != expected:
+        raise PatchError(f"the Music section is opened from {sorted(opened)}, expected {sorted(expected)}")
+
+
+def music_section(tree):
+    for rel, use in MUSIC_SECTION_USES:
+        tree.expect(rel, use)
+    for rel, old, new in MUSIC_SECTION_EDITS:
+        tree.replace(rel, old, new)
+
+
+# --- The Music section in the chats ------------------------------------------------
+# Tracks, albums and playlists as messages (tasks 150-155 of the server repository,
+# ADR 0077 sections 7, 9 and 10; lines of the pinned tweb):
+# - a message with the section's media: its picture is saved with the others
+#   (appMessagesManager.ts saveMessageMedia), it is drawn by music/web/bubble.tsx
+#   (bubbles.ts, beside a shared contact), named in the list of chats, in replies and in
+#   notifications (messageForReply.ts, messagePreviewIcon.ts), and is music to the
+#   filters of a chat (filterMessagesByInputFilter.ts) and to the rights to send;
+# - the music of a chat mixes audio files with tracks, which bring no document:
+#   upstream's queue takes a track as an item without a media (setTargets, processItem)
+#   and, when it comes to one, hands the playing to the section's player (playItem),
+#   whose queue goes on through both. A row of its own shows a track in the shared music
+#   (appSearchSuper.ts), and the rows of a list count for the queue (audio.tsx,
+#   findMediaTargets);
+# - what a person listens to (music/web/listening.ts) stands in the title of the chat,
+#   beside the name in the list of chats and in the profile, and has a key of its own
+#   among the privacy settings;
+# - the music kept in this browser (music/web/downloads.ts) has a storage of its own,
+#   which the cleaner of the cache leaves alone and logging out clears.
+MUSIC_CHAT_EDITS = (
+    # the server keeps the media as its caption is edited
+    ("src/lib/appManagers/appMessagesManager.ts",
+     "      'messageMediaWebPage',\n      'messageMediaToDo'\n    ];\n",
+     "      'messageMediaWebPage',\n      'messageMediaToDo',\n"
+     "      'messageMediaPlumaTrack', // pluma: the caption of the Music section's\n"
+     "      'messageMediaPlumaAlbum',\n"
+     "      'messageMediaPlumaPlaylist'\n    ];\n"),
+    ("src/lib/appManagers/appMessagesManager.ts",
+     "      message.entities = options.caption.entities;\n",
+     "      message.entities = options.caption.entities;\n"
+     "      // pluma: typed by hand, as under a file\n"
+     "      if(options.musicMedia) [message.message, message.entities] = parseMarkdown(message.message, message.entities || []);\n"),
+    ("src/lib/appManagers/appMessagesManager.ts",
+     "      // a widget forwarded is a copy (widget-sandbox",
+     "      // pluma: a track forwarded with another timecode\n"
+     "      if(message.media?._ === 'messageMediaPlumaTrack' && options.videoTimestamp !== undefined) {\n"
+     "        message.media.start_ts = options.videoTimestamp || undefined;\n"
+     "      }\n\n"
+     "      // a widget forwarded is a copy (widget-sandbox"),
+    ("src/lib/appManagers/appMessagesManager.ts",
+     "      case 'messageMediaUnsupported': {\n        unsupported = true;\n",
+     "      // pluma: the Music section's\n"
+     "      case 'messageMediaPlumaTrack':\n"
+     "      case 'messageMediaPlumaAlbum':\n"
+     "      case 'messageMediaPlumaPlaylist': {\n"
+     "        this.appPlumaMusicManager.saveMessageMedia(media);\n"
+     "        break;\n"
+     "      }\n\n"
+     "      case 'messageMediaUnsupported': {\n        unsupported = true;\n"),
+    ("src/lib/appManagers/appMessagesManager.ts",
+     "      /** The text under the media as the server will send it (an inline widget's): the bubble shows it from the start. */\n",
+     "      /** pluma: the media of the Music section `inputMedia` names by its id, for the bubble */\n"
+     "      musicMedia: MessageMedia,\n"
+     "      /** The text under the media as the server will send it (an inline widget's): the bubble shows it from the start. */\n"),
+    ("src/lib/appManagers/appMessagesManager.ts",
+     "      case 'messageMediaPending': {\n        media = inputMedia.messageMedia;\n",
+     "      // pluma: the Music section's\n"
+     "      case 'inputMediaPlumaTrack':\n"
+     "      case 'inputMediaPlumaAlbum':\n"
+     "      case 'inputMediaPlumaPlaylist': {\n"
+     "        media = options.musicMedia;\n"
+     "        break;\n"
+     "      }\n\n"
+     "      case 'messageMediaPending': {\n        media = inputMedia.messageMedia;\n"),
+    # with no thread upstream names thread 0, which the server took for one with no messages
+    ("src/lib/appManagers/appMessagesManager.ts",
+     "        top_msg_id: historyType === HistoryType.Saved ? undefined : threadId,\n",
+     "        top_msg_id: historyType === HistoryType.Saved ? undefined : threadId || undefined, // pluma\n"),
+    ("src/lib/appManagers/utils/messages/filterMessagesByInputFilter.ts",
+     "      neededDocTypes.push('audio');\n",
+     "      neededDocTypes.push('audio');\n"
+     "      neededContents['messageMediaPlumaTrack'] = true; // pluma: a track of the Music section\n"),
+    ("src/components/wrappers/messageForReply.ts",
+     "import getMessageForReplyContent from '@components/wrappers/messageForReplyContent';\n",
+     "import getMessageForReplyContent from '@components/wrappers/messageForReplyContent';\n"
+     "import {getMusicName} from '@components/plumaMusic/media'; // pluma\n"),
+    ("src/components/wrappers/messageForReply.ts",
+     "        case 'messageMediaInvoice': {\n          if(media.extended_media",
+     "        // pluma: the Music section's\n"
+     "        case 'messageMediaPlumaTrack':\n"
+     "        case 'messageMediaPlumaAlbum':\n"
+     "        case 'messageMediaPlumaPlaylist': {\n"
+     "          const name = getMusicName(media, plain);\n"
+     "          addPart(undefined, plain ? name : wrapEmojiText(name));\n"
+     "          break;\n"
+     "        }\n\n"
+     "        case 'messageMediaInvoice': {\n          if(media.extended_media"),
+    ("src/components/wrappers/messagePreviewIcon.ts",
+     "import type {MessageMedia} from '@layer';\n",
+     "import type {MessageMedia} from '@layer';\n"
+     "import {getMusicIcon} from '@components/plumaMusic/media'; // pluma\n"),
+    ("src/components/wrappers/messagePreviewIcon.ts",
+     "    case 'messageMediaInvoice':\n",
+     "    case 'messageMediaPlumaTrack': // pluma: the Music section's\n"
+     "    case 'messageMediaPlumaAlbum':\n"
+     "    case 'messageMediaPlumaPlaylist':\n"
+     "      return getMusicIcon(media);\n"
+     "    case 'messageMediaInvoice':\n"),
+    ("src/components/chat/bubbles.ts",
+     "import {AudioElement, DeferredMediaElement, isAudioElement} from '@components/audio';\n",
+     "import {AudioElement, DeferredMediaElement, isAudioElement} from '@components/audio';\n"
+     "import {wrapMusicMessage} from '@components/plumaMusic/bubble'; // pluma\n"),
+    ("src/components/chat/bubbles.ts",
+     "        case 'messageMediaPoll': {\n          if(message._ === 'message') {\n",
+     "        // pluma: the Music section's\n"
+     "        case 'messageMediaPlumaTrack':\n"
+     "        case 'messageMediaPlumaAlbum':\n"
+     "        case 'messageMediaPlumaPlaylist': {\n"
+     "          noAttachmentDivNeeded = true;\n"
+     "          context.mediaRequiresMessageDiv = true;\n"
+     "          const {element, foot} = wrapMusicMessage({\n"
+     "            message: message as Message.message,\n"
+     "            media: context.messageMedia,\n"
+     "            threadId: this.chat.threadId,\n"
+     "            middleware,\n"
+     "            lazyLoadQueue: this.lazyLoadQueue,\n"
+     "            onCardClick: (box, callback) => this.webPageClickCallbacks.set(box, callback)\n"
+     "          });\n"
+     "          if(!foot) {\n"
+     "            bubble.classList.add('has-webpage');\n"
+     "            messageDiv.classList.add('mt-bigger');\n"
+     "          }\n\n"
+     "          messageDiv.prepend(element);\n"
+     "          if(foot && isMessageEmpty && timeSpan) appendBubbleTime(bubble, foot, () => foot.append(timeSpan));\n"
+     "          break;\n"
+     "        }\n\n"
+     "        case 'messageMediaPoll': {\n          if(message._ === 'message') {\n"),
+    ("src/components/audio.tsx",
+     "      selectors = [justAudioSelector];\n",
+     "      selectors = [justAudioSelector, `.pluma-track${attr}`]; // pluma: a chat's music has the Music section's tracks too\n"),
+    ("src/components/appMediaPlaybackController.ts",
+     "        processItem: (message: Message.message) => {\n          this.addMedia(",
+     "        processItem: (message: Message.message) => {\n"
+     "          // pluma: a track of the Music section has no document in its message (playItem)\n"
+     "          if(message.media?._ === 'messageMediaPlumaTrack') return {peerId: message.peerId, mid: message.mid};\n"
+     "          this.addMedia("),
+    ("src/components/appMediaPlaybackController.ts",
+     "    /* if(isSafari) {\n      media.autoplay = true;\n    } */\n\n    media.play();\n",
+     "    // pluma: the queue of a chat has come to a track of the Music section: its player goes on from there\n"
+     "    const message = !media && (isScheduled ?\n"
+     "      apiManagerProxy.getMessageFromStorage(`${peerId}_scheduled`, mid) :\n"
+     "      apiManagerProxy.getMessageByPeer(peerId, mid));\n"
+     "    if(message?._ === 'message' && message.media?._ === 'messageMediaPlumaTrack') {\n"
+     "      const {threadId} = this.searchContext;\n"
+     "      import('@components/plumaMusic/chatPlay').then(({playMessage}) => playMessage(message, threadId));\n"
+     "      return;\n"
+     "    }\n\n"
+     "    /* if(isSafari) {\n      media.autoplay = true;\n    } */\n\n    media.play();\n"),
+    ("src/components/appSearchSuper.ts",
+     "  private async processDocumentFilter({message, inputFilter, middleware}: ProcessSearchSuperResult) {\n",
+     "  private async processDocumentFilter({message, inputFilter, middleware}: ProcessSearchSuperResult) {\n"
+     "    // pluma: a track of the Music section among the audio files\n"
+     "    if(message.media?._ === 'messageMediaPlumaTrack') {\n"
+     "      const {wrapMusicRow} = await import('@components/plumaMusic/bubble');\n"
+     "      return {message, element: await wrapMusicRow({\n"
+     "        message,\n"
+     "        threadId: this.searchContext.threadId,\n"
+     "        showSender: this.showSender,\n"
+     "        middleware,\n"
+     "        lazyLoadQueue: this.lazyLoadQueue\n"
+     "      })};\n"
+     "    }\n\n"),
+    ("src/components/popups/forward.tsx",
+     "      } else if(media._ === 'game') {\n        action = 'send_games';\n",
+     "      } else if(media._ === 'game') {\n        action = 'send_games';\n"
+     "      } else if(isMusicMedia(media as any)) { // pluma: the Music section's go by the right to send music\n"
+     "        action = 'send_audios';\n"),
+    ("src/components/popups/forward.tsx",
+     "import toHHMMSS from '@helpers/string/toHHMMSS';\n",
+     "import toHHMMSS from '@helpers/string/toHHMMSS';\n"
+     "import {getMusicInput, isMusicMedia} from '@components/plumaMusic/media'; // pluma\n"
+     "import type {ForwardMusic} from '@components/plumaMusic/share'; // pluma\n"),
+    # The window of forwarding sends an item of the section as a message of its own, as it does a story,
+    # and shows the timecode of a track over its field (music/web/share.tsx).
+    ("src/components/popups/forward.tsx",
+     "  videoTimestamp?: number\n) {\n  const managers = bindManagersToSession(rootScope.managers);\n"
+     "  const chatRightsActions: ChatRights[] = story ? ['send_media'] : peerIdMids",
+     "  videoTimestamp?: number,\n"
+     "  /** pluma: an item of the Music section sent, or the timecode of the track forwarded */\n"
+     "  music?: ForwardMusic\n"
+     ") {\n  const managers = bindManagersToSession(rootScope.managers);\n"
+     "  const {getForwardedMusic} = await import('@components/plumaMusic/share'); // pluma\n"
+     "  const isSendingMusic = !!music;\n"
+     "  if(!story) music ??= await getForwardedMusic(managers, peerIdMids);\n"
+     "  const chatRightsActions: ChatRights[] = story ? ['send_media'] : isSendingMusic ? ['send_audios'] : peerIdMids"),
+    ("src/components/popups/forward.tsx",
+     "  if(story) {\n    messageCount = 1;\n",
+     "  if(isSendingMusic) messageCount = 1; // pluma\n"
+     "  if(story) {\n    messageCount = 1;\n"),
+    ("src/components/popups/forward.tsx",
+     "    let success: boolean;\n    if(openChat) {\n",
+     "    const musicMedia = music?.getMedia(); // pluma\n"
+     "    const timestamp = music ? music.getTimecode() : videoTimestamp;\n"
+     "    let success: boolean;\n    if(openChat && !musicMedia) {\n"),
+    ("src/components/popups/forward.tsx",
+     "initMessagesForward(peerIdMids, videoTimestamp);\n",
+     "initMessagesForward(peerIdMids, timestamp); // pluma\n"),
+    ("src/components/popups/forward.tsx",
+     "        forwarding: peerIdMids,\n        forwardParams: {videoTimestamp},\n        media: storyMedia,\n",
+     "        // pluma: a track, an album or a playlist goes as a message of its own\n"
+     "        forwarding: musicMedia ? undefined : peerIdMids,\n"
+     "        forwardParams: {videoTimestamp: timestamp},\n"
+     "        media: musicMedia ? getMusicInput(musicMedia) : storyMedia,\n"
+     "        musicMedia,\n"),
+    ("src/components/popups/forward.tsx",
+     "      const openChat = !story && ",
+     "      const openChat = !story && !isSendingMusic && "),
+    ("src/components/popups/forward.tsx",
+     "    multiSelect: 'hidden',\n",
+     "    multiSelect: isSendingMusic ? 'enabled' : 'hidden', // pluma: the chats are chosen, then Send\n"),
+    ("src/components/popups/forward.tsx",
+     "      const isFooterHidden = () => !canCopyLink &&",
+     "      const isFooterHidden = () => !music?.panel && !canCopyLink &&"),
+    ("src/components/popups/forward.tsx",
+     "          <Animated type=\"cross-fade\" itemClass=\"popup-forward-footer-item\">\n",
+     "          {music?.panel?.()}\n"
+     "          <Animated type=\"cross-fade\" itemClass=\"popup-forward-footer-item\">\n"),
+    ("src/components/popups/forward.tsx",
+     "    onClose: () => {\n      listenerSetter.removeAll();\n",
+     "    onClose: () => {\n      music?.onClose(); // pluma\n      listenerSetter.removeAll();\n"),
+    ("src/components/chat/input.ts",
+     "    media?: InputMedia,\n    sendTextParams?:",
+     "    media?: InputMedia,\n"
+     "    /** pluma: `media` of the Music section, as the bubble shows it */\n"
+     "    musicMedia?: MessageMedia,\n"
+     "    sendTextParams?:"),
+    ("src/components/chat/input.ts",
+     "    forwarding,\n    media,\n    sendTextParams = {},\n",
+     "    forwarding,\n    media,\n    musicMedia,\n    sendTextParams = {},\n"),
+    ("src/components/chat/input.ts",
+     "      managers.appMessagesManager.sendOther({...sendingParams, inputMedia: media});\n    }\n",
+     "      managers.appMessagesManager.sendOther({...sendingParams, inputMedia: media, musicMedia}); // pluma\n    }\n"),
+    # nothing goes, and the window stays, while no chat is chosen
+    ("src/components/popups/forward.tsx",
+     "                    onClick: () => {\n                      resetSendOptions();\n",
+     "                    onClick: () => {\n"
+     "                      if(music && !starsState.store.selectedPeers.length) return; // pluma\n"
+     "                      resetSendOptions();\n"),
+    # a caption under the section's media keeps its formatting
+    ("src/lib/appManagers/appMessagesManager.ts",
+     "          message: message.message,\n          entities: undefined,\n          clear_draft: options.clearDraft,\n",
+     "          message: message.message,\n"
+     "          entities: options.musicMedia && message.entities ? this.getInputEntities(message.entities) : undefined, // pluma\n"
+     "          clear_draft: options.clearDraft,\n"),
+    # Under the paperclip the section's music stands second, after the photos and videos, in place of
+    # upstream's own "Music", whose search is an inline bot Pluma has none of.
+    ("src/components/chat/input.ts",
+     "      // verify: () => getSendMediaRights().then(({photos, videos}) => photos && videos)\n    }, {\n"
+     "      icon: 'note',\n      richMessageAction: 'audio',\n",
+     "      // verify: () => getSendMediaRights().then(({photos, videos}) => photos && videos)\n    }, {\n"
+     "      // pluma: the Music section's\n"
+     "      icon: 'note',\n"
+     "      text: 'Pluma.Music.Title',\n"
+     "      onClick: async() => {\n"
+     "        const {default: showMusicPicker} = await import('@components/plumaMusic/picker');\n"
+     "        showMusicPicker(this.chat);\n"
+     "      },\n"
+     "      verify: async() => (\n"
+     "        !this.editMsgId && !this.isWelcomeComposer && !this.ephemeralComposer &&\n"
+     "        isMusicShown(await apiManagerProxy.getAppConfig())\n"
+     "      )\n"
+     "    }, {\n"
+     "      icon: 'note',\n      richMessageAction: 'audio',\n"),
+    ("src/components/chat/input.ts",
+     "        const [{music_search_username}, myMusicIds] = await Promise.all([\n",
+     "        if(isMusicShown(await apiManagerProxy.getAppConfig())) return false; // pluma: the section's stands above\n"
+     "        const [{music_search_username}, myMusicIds] = await Promise.all([\n"),
+    ("src/components/chat/input.ts",
+     "import {POSTING_NOT_ALLOWED_MAP} from '@components/chat/postingNotAllowedMap';\n",
+     "import {POSTING_NOT_ALLOWED_MAP} from '@components/chat/postingNotAllowedMap';\n"
+     "import {isMusicShown} from '@components/plumaMusic/schema'; // pluma\n"),
+    # What a person listens to (task 154): in the title of a private chat in the place of "online", with
+    # nothing typed; a mark beside the name in the list of chats; the strip of the profile, over the
+    # profile's own music while it lasts; and the key of its own among the privacy settings.
+    ("src/lib/rootScope.ts",
+     "  'star_gift_list_update': {peerId: PeerId},\n",
+     "  'star_gift_list_update': {peerId: PeerId},\n"
+     "  'pluma_music_listening': Listening, // pluma: a person started another track, or stopped\n"
+     "  'pluma_music_downloads': DownloadChange[], // pluma: the music kept in this browser\n"),
+    ("src/lib/rootScope.ts",
+     "import type {MyDraftMessage} from '@appManagers/appDraftsManager';\n",
+     "import type {MyDraftMessage} from '@appManagers/appDraftsManager';\n"
+     "import type {DownloadChange, Listening} from '@components/plumaMusic/types'; // pluma\n"),
+    ("src/lib/appImManager.ts",
+     "import getUserStatusString from '@components/wrappers/getUserStatusString';\n",
+     "import getUserStatusString from '@components/wrappers/getUserStatusString';\n"
+     "import {getListeningStatus} from '@components/plumaMusic/listeningViews'; // pluma\n"),
+    ("src/lib/appImManager.ts",
+     "  private async getUserStatus(userId: UserId, ignoreSelf?: boolean) {\n",
+     "  private async getUserStatus(userId: UserId, ignoreSelf?: boolean, listening?: boolean) {\n"),
+    ("src/lib/appImManager.ts",
+     "      let typingEl = await this.getPeerTyping(userId.toPeerId());\n",
+     "      let typingEl = await this.getPeerTyping(userId.toPeerId());\n"
+     "      if(!typingEl && listening) typingEl = getListeningStatus(userId.toPeerId()); // pluma\n"),
+    ("src/lib/appImManager.ts",
+     "  private async getPeerStatus(peerId: PeerId, ignoreSelf?: boolean, noTyping?: boolean) {\n",
+     "  private async getPeerStatus(peerId: PeerId, ignoreSelf?: boolean, noTyping?: boolean, listening?: boolean) {\n"),
+    ("src/lib/appImManager.ts",
+     "      promise = this.getUserStatus(peerId.toUserId(), ignoreSelf);\n",
+     "      promise = this.getUserStatus(peerId.toUserId(), ignoreSelf, listening);\n"),
+    ("src/lib/appImManager.ts",
+     "    /** the element is as wide as its status: a status saying something else resizes it as it crossfades */\n",
+     "    /** pluma: what the person listens to stands in the place of the status */\n"
+     "    listening?: boolean,\n"
+     "    /** the element is as wide as its status: a status saying something else resizes it as it crossfades */\n"),
+    ("src/lib/appImManager.ts",
+     "    const result = await this.getPeerStatus(peerId, ignoreSelf, noTyping);\n",
+     "    const result = await this.getPeerStatus(peerId, ignoreSelf, noTyping, options.listening);\n"),
+    ("src/components/chat/topbar.ts",
+     "import {ChatType} from './chatType';\n",
+     "import {ChatType} from './chatType';\n"
+     "import {onListeningChange} from '@components/plumaMusic/listening'; // pluma\n"),
+    ("src/components/chat/topbar.ts",
+     "          element: this.subtitle,\n          needClear,\n          useWhitespace: false,\n          middleware\n",
+     "          element: this.subtitle,\n          needClear,\n          useWhitespace: false,\n"
+     "          listening: true, // pluma\n"
+     "          middleware\n"),
+    ("src/components/chat/topbar.ts",
+     "      const interval = window.setInterval(() => setAuto(), 60e3);\n\n      middleware.onDestroy(() => {\n"
+     "        clearInterval(interval);\n",
+     "      const interval = window.setInterval(() => setAuto(), 60e3);\n"
+     "      const unfollow = onListeningChange(peerId, () => setAuto()); // pluma\n\n"
+     "      middleware.onDestroy(() => {\n"
+     "        unfollow();\n"
+     "        clearInterval(interval);\n"),
+    ("src/components/dialogElement.ts",
+     "    titleSpanContainer.append(peerTitle.element);\n",
+     "    titleSpanContainer.append(peerTitle.element);\n"
+     "    // pluma: the mark of a person who listens to music now\n"
+     "    if(peerId.isUser() && !isSavedDialog && this.middlewareHelper) {\n"
+     "      appendListeningMark(titleSpanContainer, peerId, this.middlewareHelper.get());\n"
+     "    }\n"),
+    ("src/components/dialogElement.ts",
+     "import middlewarePromise from '@helpers/middlewarePromise';\n",
+     "import middlewarePromise from '@helpers/middlewarePromise';\n"
+     "import {appendListeningMark} from '@components/plumaMusic/listeningViews'; // pluma\n"),
+    ("src/components/peerProfile.tsx",
+     "          value.hasSavedMusic && 'has-music',\n",
+     "          (value.hasSavedMusic || !!getProfileListening(value.peerId)) && 'has-music', // pluma\n"),
+    ("src/components/peerProfile.tsx",
+     "    wrapSolidComponent(PeerProfile.PinnedMusic, middleware.get()),\n",
+     "    wrapSolidComponent(() => ListeningStrip({peerId: context.peerId}), middleware.get()), // pluma: over the profile's own\n"
+     "    wrapSolidComponent(PeerProfile.PinnedMusic, middleware.get()),\n"),
+    ("src/components/peerProfile.tsx",
+     "import {openSavedMusicTab} from '@components/savedMusicActions';\n",
+     "import {openSavedMusicTab} from '@components/savedMusicActions';\n"
+     "import {getProfileListening, ListeningStrip} from '@components/plumaMusic/listeningViews'; // pluma\n"),
+    ("src/components/sidebarLeft/tabs/privacyAndSecurity.tsx",
+     "          tab.slider.createTab(hotReloadGuard.tabs.AppPrivacySavedMusicTab).open();\n        });\n",
+     "          tab.slider.createTab(hotReloadGuard.tabs.AppPrivacySavedMusicTab).open();\n        });\n"
+     "        // pluma: what the user listens to in the Music section, a key of its own\n"
+     "        if(isMusicShown(await apiManagerProxy.getAppConfig())) {\n"
+     "          addRow('inputPrivacyKeyPlumaListening', i18n('Pluma.Music.ListeningPrivacy'), () => {\n"
+     "            tab.slider.createTab(AppPlumaMusicPrivacyTab).open();\n"
+     "          });\n"
+     "        }\n"),
+    ("src/components/sidebarLeft/tabs/privacyAndSecurity.tsx",
+     "import apiManagerProxy from '@lib/apiManagerProxy';\n",
+     "import apiManagerProxy from '@lib/apiManagerProxy';\n"
+     "import {isMusicShown} from '@components/plumaMusic/schema'; // pluma\n"
+     "import {AppPlumaMusicPrivacyTab} from '@components/plumaMusic/tabs'; // pluma\n"),
+    # The music kept in this browser (task 153, music/web/downloads.ts): a Cache Storage of its own, which
+    # the cleaner of the cache does not know (watchedCachedStorageNames of constants.ts lists what it
+    # clears) and the last logout clears with the others; an account that leaves others behind takes its
+    # own files with it. A file goes through upstream's download and is then taken out of its cache.
+    ("src/lib/files/cacheStorage.ts",
+     "  cachedHlsStreamChunks: {\n    encryptable: true\n  }\n",
+     "  cachedHlsStreamChunks: {\n    encryptable: true\n  },\n"
+     "  // pluma: the downloads of the Music section; not encryptable, or a change of the passcode would clear them\n"
+     "  plumaMusic: {\n    encryptable: false\n  }\n"),
+    ("src/lib/appManagers/apiFileManager.ts",
+     "  private delete(fileName: string) {\n",
+     "  public delete(fileName: string) { // pluma: the Music section moves its downloads to a storage of their own\n"),
+    ("src/lib/appManagers/apiManager.ts",
+     "        await import('@lib/wallet/vault').then(({default: WalletVault}) => new WalletVault(userId).wipe()).catch(noop);\n",
+     "        await import('@lib/wallet/vault').then(({default: WalletVault}) => new WalletVault(userId).wipe()).catch(noop);\n"
+     "        // pluma: nor does the music it keeps in this browser\n"
+     "        await wipeDownloads(userId).catch((err) => this.log.error('the downloads were not wiped', err));\n"),
+    ("src/lib/appManagers/apiManager.ts",
+     "import CacheStorageController from '@lib/files/cacheStorage';\n",
+     "import CacheStorageController from '@lib/files/cacheStorage';\n"
+     "import {wipeDownloads} from '@components/plumaMusic/downloads'; // pluma\n"),
+    ("src/components/sidebarLeft/tabs/dataAndStorage/index.tsx",
+     "      <StorageQuota controlsRef={(localControls) => controls = localControls} />\n",
+     "      <DownloadsSection /> {/* pluma: the music kept in this browser */}\n"
+     "      <StorageQuota controlsRef={(localControls) => controls = localControls} />\n"),
+    ("src/components/sidebarLeft/tabs/dataAndStorage/index.tsx",
+     "import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';\n",
+     "import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';\n"
+     "import DownloadsSection from '@components/plumaMusic/downloadsRow'; // pluma\n"),
+)
+
+
+def verify_music_chats(tree):
+    for rel, old, new in MUSIC_CHAT_EDITS:
+        if tree.read(rel).count(new) != 1:
+            raise PatchError(f"{rel}: the Music section in the chats, {new.strip().splitlines()[-1].strip()!r}, is not there")
+
+
+def music_chats(tree):
+    for rel, old, new in MUSIC_CHAT_EDITS:
+        tree.replace(rel, old, new)
 
 
 def main(argv=None):

@@ -1,0 +1,75 @@
+// The marks of a person who listens to music now
+
+.bars {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: flex-end;
+  gap: 1.5px;
+  height: .6875rem;
+
+  i {
+    width: 2px;
+    height: 100%;
+    border-radius: 1px;
+    background-color: currentColor;
+    transform-origin: 50% 100%;
+    transform: scaleY(.5);
+
+    &:nth-child(2) {
+      animation-duration: .9s;
+      animation-delay: -.4s;
+    }
+
+    &:nth-child(3) {
+      animation-duration: 1.3s;
+      animation-delay: -.7s;
+    }
+  }
+}
+
+:global(body.animation-level-2) .bars i {
+  animation-name: bars;
+  animation-iteration-count: infinite;
+  animation-direction: alternate;
+  animation-timing-function: ease-in-out;
+}
+
+.bars i:first-child {
+  animation-duration: 1.1s;
+}
+
+@keyframes bars {
+  from { transform: scaleY(.3); }
+  to { transform: scaleY(1); }
+}
+
+.status .bars {
+  margin-inline-end: .3125rem;
+}
+
+.mark {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  margin-inline-start: .3125rem;
+  color: var(--primary-color);
+
+  &:empty {
+    display: none;
+  }
+}
+
+// on the row of the open chat, which is filled with the accent
+:global(.chatlist-chat.active) .mark {
+  color: currentColor;
+}
+
+.stripBars {
+  height: .625rem;
+  margin-inline-end: .375rem;
+}
+
+// one strip: the profile's own music comes back once the person listens to nothing
+.strip:not(:global(.hide)) ~ :global(.profile-music-container) {
+  display: none;
+}

@@ -1,0 +1,48 @@
+// The line of the player, the same in the full player, in the window of forwarding and in the picker
+
+.slider {
+  display: flex;
+  align-items: center;
+  height: 1.75rem;
+  outline: none;
+  cursor: pointer;
+  touch-action: none;
+
+  &[aria-disabled] {
+    cursor: default;
+  }
+}
+
+.line {
+  position: relative;
+  flex: 1 1 auto;
+  height: .375rem;
+  overflow: hidden;
+  border-radius: .375rem;
+
+  &:before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    opacity: .25;
+    background-color: var(--slider-color, var(--primary-color));
+  }
+}
+
+:global(body:not(.animation-level-0)) .line {
+  transition: height .2s;
+}
+
+.active .line {
+  height: .75rem;
+}
+
+.slider:focus-visible .line {
+  box-shadow: 0 0 0 2px var(--surface-color), 0 0 0 4px var(--slider-color, var(--primary-color));
+}
+
+.fill {
+  position: relative;
+  height: 100%;
+  background-color: var(--slider-color, var(--primary-color));
+}
