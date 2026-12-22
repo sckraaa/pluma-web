@@ -1,4 +1,4 @@
-import {createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show} from 'solid-js';
+import {createEffect, createMemo, createResource, createSignal, For, on, onCleanup, onMount, Show} from 'solid-js';
 import ButtonIcon from '@components/buttonIcon';
 import type {ButtonMenuItemOptionsVerifiable} from '@components/buttonMenu';
 import ButtonMenuToggle from '@components/buttonMenuToggle';
@@ -13,7 +13,8 @@ import I18n, {i18n} from '@lib/langPack';
 import {logger} from '@lib/logger';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import rootScope from '@lib/rootScope';
-import {Heart, PlayButtons} from '@components/plumaMusic/controls';
+import {AlbumCard, Shelf} from '@components/plumaMusic/cards';
+import {DownloadListButton, Heart, PlayButtons} from '@components/plumaMusic/controls';
 import Cover from '@components/plumaMusic/cover';
 import {getErrorType} from '@components/plumaMusic/errors';
 import {isSaved, libraryVersion, toggleSaved} from '@components/plumaMusic/library';
@@ -23,8 +24,9 @@ import {getColorsOf} from '@components/plumaMusic/palette';
 import {showEditPlaylist} from '@components/plumaMusic/playlistPopups';
 import {TrackRow} from '@components/plumaMusic/rows';
 import {LoadError, Loading, MusicScreen, Placeholder, TAB_INDEX, useMusicNavigation} from '@components/plumaMusic/screen';
-import type {AlbumStub, AppPlumaMusicCollectionTab} from '@components/plumaMusic/tabs';
-import type {Album, Playlist, Track} from '@components/plumaMusic/types';
+import {shareMusic} from '@components/plumaMusic/share';
+import type {AlbumStub, AppPlumaMusicCollectionTab, ArtistStub} from '@components/plumaMusic/tabs';
+import type {Album, MusicId, Playlist, Track} from '@components/plumaMusic/types';
 import styles from '@components/plumaMusic/music.module.scss';
 
 const log = logger('PLUMA-MUSIC-COLLECTION');
@@ -145,6 +147,14 @@ export default function CollectionPage() {
         },
         verify: () => source.type !== 'chart' && !!list.items().length
       }, {
+        icon: 'forward',
+        text: 'Pluma.Music.SendToChat',
+        onClick: () => shareMusic(source.type === 'album' ?
+          {kind: 'album', item: album() as Album} :
+          {kind: 'playlist', item: playlist()}),
+        // * an album is sent as a whole once its page has come
+        verify: () => source.type === 'album' ? list.loaded() : source.type === 'playlist'
+      }, {
         icon: 'user',
         text: 'Pluma.Music.OpenArtist',
         onClick: () => navigation.openArtist({id: album().artist_id, name: album().performer}),
@@ -240,32 +250,41 @@ export default function CollectionPage() {
           title={coverTitle()}
           class={styles.headCover}
         />
-        <h1 class={styles.headTitle} dir="auto">{title()}</h1>
-        <Show when={album()?.performer}>
-          <button
-            type="button"
-            class={styles.headArtist}
-            tabIndex={TAB_INDEX}
-            disabled={album().artist_id === undefined}
-            dir="auto"
-            onClick={() => navigation.openArtist({id: album().artist_id, name: album().performer})}
-          >
-            {album().performer}
-          </button>
-        </Show>
-        <Show when={playlist()}>
-          <div class={styles.headAbout} dir="auto">
-            {playlist().about || i18n(isOwn() ? 'Pluma.Music.YourPlaylist' : 'Pluma.Music.Playlist')}
-          </div>
-        </Show>
-        <div class={styles.headDetail}>{detail()}</div>
-        <Show when={album()}>
-          <Heart item={{kind: 'album', item: album() as Album}} class={styles.headHeart} />
-        </Show>
+        <div class={styles.headInfo}>
+          <h1 class={styles.headTitle} dir="auto">{title()}</h1>
+          <Show when={album()?.performer}>
+            <button
+              type="button"
+              class={styles.headArtist}
+              tabIndex={TAB_INDEX}
+              disabled={album().artist_id === undefined}
+              dir="auto"
+              onClick={() => navigation.openArtist({id: album().artist_id, name: album().performer})}
+            >
+              {album().performer}
+            </button>
+          </Show>
+          <Show when={playlist()}>
+            <div class={styles.headAbout} dir="auto">
+              {playlist().about || i18n(isOwn() ? 'Pluma.Music.YourPlaylist' : 'Pluma.Music.Playlist')}
+            </div>
+          </Show>
+          <div class={styles.headDetail}>{detail()}</div>
+          <Show when={!ordering()}>
+            <PlayButtons tracks={list.items()} more={list.hasMore() ? list.loadRest : undefined} />
+          </Show>
+        </div>
+        <div class={styles.headButtons}>
+          <Show when={source.type !== 'mix' && source.type !== 'chart' && list.loaded()}>
+            <DownloadListButton
+              tracks={list.items()}
+              part={source.type === 'album' ? {kind: 'album', item: album() as Album} : {kind: 'playlist', item: playlist()}}
+              more={list.hasMore() ? list.loadRest : undefined}
+            />
+          </Show>
+          <Show when={album()}><Heart item={{kind: 'album', item: album() as Album}} /></Show>
+        </div>
       </div>
-      <Show when={!ordering()}>
-        <PlayButtons tracks={list.items()} more={list.hasMore() ? list.loadRest : undefined} />
-      </Show>
       <For each={list.items()}>{(track, index) => (
         <TrackRow
           track={track}
@@ -273,6 +292,7 @@ export default function CollectionPage() {
           index={index()}
           place={place(index())}
           noCover={source.type === 'album'}
+          noAlbum={source.type === 'album'}
           subtitle={source.type === 'album' && track.performer === album().performer ? '' : undefined}
           playOptions={list.hasMore() ? {more: list.loadRest} : undefined}
           onRemove={isOwn() ? () => remove(track) : undefined}
@@ -294,6 +314,31 @@ export default function CollectionPage() {
           </Show>
         </Show>
       </Show>
+      <Show keyed when={source.type === 'album' && list.loaded() && album().artist_id}>
+        {(artistId) => <MoreByArtist artist={{id: artistId, name: album().performer}} albumId={source.type === 'album' && source.album.id} />}
+      </Show>
     </MusicScreen>
+  );
+}
+
+/** The other albums of the performer, under an album */
+function MoreByArtist(props: {artist: ArtistStub, albumId: MusicId}) {
+  const navigation = useMusicNavigation();
+  const {appPlumaMusicManager} = bindManagersToSession(rootScope.managers);
+  // * a shelf under the page: without it the page is whole all the same
+  const [albums] = createResource(() => appPlumaMusicManager.getArtist(props.artist.id).then(({albums}) => {
+    return albums.filter(({id}) => id !== props.albumId);
+  }, (err) => {
+    log.warn('the other albums did not load', err);
+    return [] as Album[];
+  }));
+  return (
+    <Show when={albums()?.length}>
+      <Shelf title="Pluma.Music.MoreByArtist" onOpen={() => navigation.openArtist(props.artist)}>
+        <For each={albums()}>{(album, index) => (
+          <AlbumCard album={album} place={index()} subtitle={album.year ? '' + album.year : undefined} />
+        )}</For>
+      </Shelf>
+    </Show>
   );
 }

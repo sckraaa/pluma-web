@@ -4,6 +4,8 @@ import type {MyDocument} from '@appManagers/appDocsManager';
 import type {MediaItem, MediaListLoader, MediaListLoaderFactory} from '@components/appMediaPlaybackController';
 import {isMusicMid} from '@components/plumaMusic/message';
 import {MusicPlayer, PlayerDeps} from '@components/plumaMusic/playerCore';
+import {createEffect, createRoot} from 'solid-js';
+import type {PlayerEntry, QueueSource} from '@components/plumaMusic/playerCore';
 import type {Track} from '@components/plumaMusic/types';
 
 const PEER = 7 as PeerId;
@@ -94,7 +96,7 @@ function createController() {
   return controller;
 }
 
-function setup(files: (id: number) => Promise<any> = (id) => Promise.resolve(id)) {
+function setup(files: (id: number) => Promise<any> = (id) => Promise.resolve(id), autoplay = false) {
   const controller = createController();
   const getTrackFile = vi.fn((id: number) => files(id).then(() => ({track: track(id), doc: {id: 'doc' + id} as MyDocument})));
   const report = vi.fn(), notify = vi.fn(), getRadio = vi.fn(async() => [] as Track[]);
@@ -102,6 +104,7 @@ function setup(files: (id: number) => Promise<any> = (id) => Promise.resolve(id)
     controller: controller as unknown as PlayerDeps['controller'],
     getTrackFile: getTrackFile as PlayerDeps['getTrackFile'],
     getRadio,
+    isAutoplay: () => autoplay,
     report,
     notify,
     createMessage: async(doc, mid) => ({_: 'message', mid, peerId: PEER, media: {document: doc}}) as unknown as Message.message,
@@ -292,4 +295,136 @@ test('another sound ends the waiting; closing the player forgets the queue', asy
   expect(player.state.status).toBe('paused');
   controller.emit('stop');
   expect(player.current).toBeUndefined();
+});
+
+/** The music of a chat: a track, an audio file and a track with a timecode, as chatQueue.ts names them */
+const chatEntry = (mid: number, startAt?: number): PlayerEntry => ({
+  mid: -2e9 - mid,
+  track: track(mid),
+  source: {peerId: PEER, mid},
+  startAt
+});
+const fileEntry = (mid: number): PlayerEntry => ({
+  mid,
+  track: {...track(mid), id: 'file' + mid},
+  source: {peerId: PEER, mid},
+  message: {_: 'message', mid, peerId: PEER} as unknown as Message.message
+});
+const chat = (...entries: PlayerEntry[]): QueueSource => async(edge, after) => {
+  const at = entries.findIndex((entry) => entry.source.mid === edge.source.mid);
+  return after ? entries.slice(at + 1) : entries.slice(0, at);
+};
+
+test('a message plays from its timecode among the music of its chat', async() => {
+  const {player, controller} = setup();
+  const source = chat(chatEntry(1), chatEntry(2, 72), chatEntry(3));
+  player.playEntry(chatEntry(2, 72), source);
+  expect(player.isMessageCurrent(PEER, 2)).toBe(true);
+  await settle();
+  expect(controller.playing.currentTime).toBe(72);
+  expect(player.state.entries.map(({source}) => source.mid)).toEqual([1, 2, 3]);
+  expect(player.state.index).toBe(1);
+
+  controller.end();
+  await settle();
+  expect(player.isMessageCurrent(PEER, 3)).toBe(true);
+  // closed, no message is the one that plays: its line goes back to the timecode
+  player.release();
+  expect(player.isMessageCurrent(PEER, 3)).toBe(false);
+});
+
+test('an audio file between the tracks plays in its own message, and is no track of the section', async() => {
+  const {player, controller, getTrackFile, report} = setup();
+  player.playEntry(chatEntry(1), chat(chatEntry(1), fileEntry(2), chatEntry(3)));
+  await settle();
+  controller.end();
+  await settle();
+  expect(controller.message.mid).toBe(2);
+  expect(player.state.status).toBe('playing');
+  // the server is asked for no file, and hears that the track before has stopped
+  expect(getTrackFile.mock.calls.map(([id]) => id)).not.toContain('file2');
+  expect(report.mock.lastCall).toEqual([1, expect.any(Number), 'stopped']);
+
+  controller.end();
+  await settle();
+  expect(player.isMessageCurrent(PEER, 3)).toBe(true);
+  expect(report.mock.lastCall).toEqual([3, 0, 'playing']);
+});
+
+test('messages deleted from the chat leave the queue, the one that plays stays in it', async() => {
+  const {player} = setup();
+  player.playEntry(chatEntry(2), chat(chatEntry(1), chatEntry(2), chatEntry(3)));
+  await settle();
+  player.remove(({source}) => source.mid !== 3);
+  expect(player.state.entries.map(({source}) => source.mid)).toEqual([2, 3]);
+  expect(player.isMessageCurrent(PEER, 2)).toBe(true);
+});
+
+test('what follows is put in another order, and any of it can be gone to', async() => {
+  const {player} = setup();
+  player.play([track(1), track(2), track(3), track(4)], 1);
+  await settle();
+  const [, , third, fourth] = player.state.entries;
+  player.reorderNext([fourth.mid, third.mid]);
+  expect(player.state.entries.map(({track}) => track.id)).toEqual([1, 2, 4, 3]);
+  player.goTo(third.mid);
+  await settle();
+  expect(player.current.id).toBe(3);
+});
+
+test('after the last track autoplay goes on with a radio, unless it is off', async() => {
+  const {player, getRadio} = setup(undefined, true);
+  getRadio.mockResolvedValue([track(2), track(3)]);
+  player.play([track(1), track(2)]);
+  await settle();
+  expect(getRadio).not.toHaveBeenCalled();
+  player.next();
+  await settle();
+  // what has played is not played again
+  expect(player.state.entries.map(({track, auto}) => [track.id, !!auto])).toEqual([[1, false], [2, false], [3, true]]);
+
+  const off = setup();
+  off.player.play([track(1)]);
+  await settle();
+  expect(off.getRadio).not.toHaveBeenCalled();
+});
+
+test('a file of this device plays from its own address, opened each time', async() => {
+  const {player, controller, getTrackFile} = setup();
+  getTrackFile.mockImplementation(async(id: number) => ({track: track(id), doc: {id: 'doc' + id} as MyDocument, url: 'blob:' + id}));
+  player.play([track(1)]);
+  await settle();
+  expect((controller.playing as unknown as HTMLMediaElement).src).toBe('blob:1');
+  expect(controller.resolveWaitingForLoadMedia).not.toHaveBeenCalled();
+  player.play([track(1)]);
+  await settle();
+  expect(getTrackFile).toHaveBeenCalledTimes(2);
+});
+
+test('the line moved while a track is awaited is where it starts', async() => {
+  const {player, controller} = setup();
+  player.play([track(1)]);
+  player.seek(50);
+  await settle();
+  expect(controller.playing.currentTime).toBe(50);
+});
+
+test('what came with the file is seen by those who show the track', async() => {
+  const {player, getTrackFile} = setup();
+  getTrackFile.mockImplementation(async(id: number) => ({
+    track: {...track(id), pFlags: {has_clip: true}} as Track,
+    doc: {id: 'doc' + id} as MyDocument
+  }));
+  const listed = track(1);
+  const seen: boolean[] = [];
+  const dispose = createRoot((dispose) => {
+    createEffect(() => seen.push(!!player.current?.pFlags.has_clip));
+    return dispose;
+  });
+  player.play([listed]);
+  await settle();
+  dispose();
+  expect(seen[seen.length - 1]).toBe(true);
+  // the list it was played from keeps its own
+  expect(listed.pFlags.has_clip).toBeUndefined();
 });

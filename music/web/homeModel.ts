@@ -107,3 +107,10 @@ export function inColumns<T>(items: T[], size: number): T[][] {
   for(let i = 0; i < items.length; i += size) columns.push(items.slice(i, i + size));
   return columns;
 }
+
+/** The release of the last year; of several, the one the server names first */
+export function getLatest(albums: Album[]): Album | undefined {
+  return albums.reduce<Album | undefined>((latest, album) => {
+    return album.year && (!latest || album.year > latest.year) ? album : latest;
+  }, undefined);
+}

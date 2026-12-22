@@ -1,0 +1,117 @@
+import {afterEach, beforeEach, expect, test, vi} from 'vitest';
+import {DownloadsDeps, MusicDownloads} from '@components/plumaMusic/downloads';
+import type {Album, Playlist, Track} from '@components/plumaMusic/types';
+
+const track = (id: number) => ({id, title: 'Track ' + id}) as Track;
+const album = {kind: 'album', item: {id: 5} as Album} as const;
+const playlist = {kind: 'playlist', item: {id: 5} as Playlist} as const;
+
+function setup(files = new Map<string, any>()) {
+  const deps = {
+    userId: () => 1,
+    storage: {
+      getFile: vi.fn(async(name: string, method?: string) => {
+        if(!files.has(name)) throw {type: 'NO_ENTRY_FOUND'};
+        return method === 'json' ? JSON.parse(await (files.get(name) as Blob).text()) : files.get(name);
+      }),
+      saveFile: vi.fn(async(name: string, blob: Blob) => void files.set(name, blob)),
+      delete: vi.fn(async(name: string) => files.delete(name))
+    },
+    getTrackFile: vi.fn(async(id: number) => ({track: track(id), doc: {id: 'doc' + id}})),
+    download: vi.fn(async() => new Blob(['music'])),
+    uncache: vi.fn(),
+    onChange: vi.fn(),
+    log: vi.fn()
+  };
+  return {downloads: new MusicDownloads(deps as unknown as DownloadsDeps), deps, files};
+}
+
+const settle = async(ms = 0) => {
+  for(let i = 0; i < 30; ++i) await vi.advanceTimersByTimeAsync(ms / 30);
+};
+const states = async(downloads: MusicDownloads) => (await downloads.getStatuses()).map(({id, status}) => id + ' ' + status.state);
+
+beforeEach(() => void vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']}));
+afterEach(() => void vi.useRealTimers());
+
+test('a list is fetched two tracks at a time, and kept by the track with its document', async() => {
+  const {downloads, deps, files} = setup();
+  let active = 0, most = 0;
+  deps.download.mockImplementation(async() => {
+    most = Math.max(most, ++active);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    --active;
+    return new Blob(['music']);
+  });
+  await downloads.add([1, 2, 3, 4, 5].map(track), album);
+  await settle(900);
+  expect(most).toBe(2);
+  expect(await states(downloads)).toEqual(['1 done', '2 done', '3 done', '4 done', '5 done']);
+  expect(files.has('1_3')).toBe(true);
+  expect(deps.uncache).toHaveBeenCalledTimes(5);
+  expect(await downloads.get(3)).toMatchObject({fileName: '1_3', doc: {id: 'doc3'}});
+  expect((await downloads.getAll()).size).toBe(25);
+});
+
+test('a track being prepared is waited for; one that is lost says so and is not asked again by itself', async() => {
+  const {downloads, deps} = setup();
+  let asked = 0;
+  deps.getTrackFile.mockImplementation(async(id: number) => {
+    if(id === 2) throw {type: 'MUSIC_TRACK_UNAVAILABLE'};
+    if(++asked < 3) throw {type: 'MUSIC_TRACK_PREPARING'};
+    return {track: track(id), doc: {id: 'doc' + id}};
+  });
+  await downloads.add([track(1), track(2)]);
+  await settle(9000);
+  expect(await states(downloads)).toEqual(['1 done', '2 failed']);
+  expect(deps.onChange).toHaveBeenCalledWith([{id: '2', status: {state: 'failed', error: 'gone'}}]);
+});
+
+test('no room for a file is told apart', async() => {
+  const {downloads, deps} = setup();
+  const {saveFile} = deps.storage;
+  const save = saveFile.getMockImplementation();
+  saveFile.mockImplementation(async(name, blob) => {
+    if(name === '1_1') throw Object.assign(new Error(), {name: 'QuotaExceededError'});
+    return save(name, blob);
+  });
+  await downloads.add([track(1)]);
+  await settle();
+  expect(deps.onChange).toHaveBeenLastCalledWith([{id: '1', status: {state: 'failed', error: 'space'}}]);
+});
+
+test('a track goes with the last of what it is kept for', async() => {
+  const {downloads, files} = setup();
+  await downloads.add([track(1), track(2)], album);
+  await downloads.add([track(2), track(3)], playlist);
+  await settle();
+  await downloads.removeList(album);
+  expect(await states(downloads)).toEqual(['2 done', '3 done']);
+  expect([files.has('1_1'), files.has('1_2')]).toEqual([false, true]);
+  await downloads.remove([2, 3]);
+  expect((await downloads.getAll()).lists).toEqual([]);
+  expect([...files.keys()]).toEqual(['1_index']);
+});
+
+test('one taken back while it is fetched leaves nothing behind', async() => {
+  const {downloads, deps, files} = setup();
+  let come: (blob: Blob) => void;
+  deps.download.mockImplementation(() => new Promise<Blob>((resolve) => come = resolve));
+  await downloads.add([track(1)]);
+  await settle();
+  await downloads.remove([1]);
+  come(new Blob(['music']));
+  await settle();
+  expect(files.has('1_1')).toBe(false);
+  expect(await states(downloads)).toEqual([]);
+});
+
+test('what the last session did not finish goes on', async() => {
+  const first = setup();
+  first.deps.download.mockImplementation(() => new Promise<Blob>(() => {}));
+  await first.downloads.add([track(1)]);
+  const {downloads} = setup(first.files);
+  expect(await states(downloads)).toEqual(['1 loading']);
+  await settle();
+  expect(await states(downloads)).toEqual(['1 done']);
+});

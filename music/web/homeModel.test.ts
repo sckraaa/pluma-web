@@ -1,5 +1,5 @@
 import {expect, test} from 'vitest';
-import {inColumns, isHomeEmpty, readHome} from '@components/plumaMusic/homeModel';
+import {getLatest, inColumns, isHomeEmpty, readHome} from '@components/plumaMusic/homeModel';
 import {FAMILIES, getColorsAt, getColorsOf, ROW_STARTS} from '@components/plumaMusic/palette';
 import {isMusicShown} from '@components/plumaMusic/schema';
 import type {Album, Artist, Section, Track} from '@components/plumaMusic/types';
@@ -63,4 +63,10 @@ test('the section is shown by the key of the app config and the capability toget
   expect(isMusicShown({pluma_music: false}, 1)).toBe(false);
   expect(isMusicShown({}, 1)).toBe(false);
   expect(isMusicShown(undefined, 1)).toBe(false);
+});
+
+test('the latest release is of the last year, the first named of several', () => {
+  const albums = [{id: 1, year: 2019}, {id: 2, year: 2024}, {id: 3, year: 2024}, {id: 4}] as Album[];
+  expect(getLatest(albums).id).toBe(2);
+  expect(getLatest([{id: 4}] as Album[])).toBeUndefined();
 });

@@ -282,7 +282,7 @@ export function ChartShelf(props: {title: LangPackKey, tracks: Track[], onOpen: 
         <div class={styles.column}>
           <For each={column}>{(track, rowIndex) => {
             const index = columnIndex() * CHART_ROWS + rowIndex();
-            return <TrackRow track={track} tracks={props.tracks} index={index} place={index + 1} />;
+            return <TrackRow track={track} tracks={props.tracks} index={index} place={index + 1} compact />;
           }}</For>
         </div>
       )}</For>

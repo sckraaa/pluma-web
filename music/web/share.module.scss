@@ -1,0 +1,108 @@
+// The timecode of a track being sent, in the window of forwarding and in the picker of a chat
+
+.timecode {
+  padding: 0 1rem;
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  height: 2.25rem;
+  font-size: var(--font-size-14);
+  color: var(--secondary-text-color);
+}
+
+.mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.125rem;
+  height: 1.125rem;
+  border: 1.5px solid var(--secondary-color);
+  border-radius: 50%;
+  font-size: .75rem;
+  color: transparent;
+}
+
+.markOn {
+  border-color: var(--primary-color);
+  color: var(--surface-color);
+  background-color: var(--primary-color);
+}
+
+.chip {
+  display: flex;
+  align-items: center;
+  gap: .125rem;
+  height: 1.625rem;
+  padding: 0 .375rem 0 .625rem;
+  border-radius: 1rem;
+  font-size: var(--font-size-14);
+  font-weight: var(--font-weight-bold);
+  font-variant-numeric: tabular-nums;
+  color: var(--primary-color);
+  background-color: var(--light-primary-color);
+}
+
+.chevron {
+  font-size: 1rem;
+}
+
+:global(body:not(.animation-level-0)) .chevron {
+  transition: transform .2s;
+}
+
+.chevronUp {
+  transform: rotate(180deg);
+}
+
+.timecodeLine {
+  padding-bottom: .5rem;
+}
+
+.times {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 1rem;
+  font-size: var(--font-size-12);
+  font-weight: var(--font-weight-bold);
+  font-variant-numeric: tabular-nums;
+  color: var(--secondary-text-color);
+}
+
+.chosen {
+  color: var(--primary-color);
+}
+
+.waits {
+  position: relative !important;
+  width: 1rem !important;
+  height: 1rem !important;
+  margin: 0 !important;
+  transform: none !important;
+}
+
+// --- The window of forwarding ---
+
+// over its field, which stands at the bottom by itself
+.panel {
+  position: relative;
+  margin-bottom: 3.5rem;
+  padding: .25rem 0;
+  border-radius: 1.5rem;
+  background-color: var(--surface-color);
+  box-shadow: 0 -1px 4px 1px var(--section-box-shadow-color);
+}
+
+:global(.popup-forward):has(.panel) :global(.selector-height-container) {
+  padding-bottom: 9rem;
+}

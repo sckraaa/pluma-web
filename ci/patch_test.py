@@ -809,6 +809,8 @@ DAMAGE = (
     # the edit of the schema above.
     *((rel, old, damaged(old)) for rel, old, _ in patch.MUSIC_SECTION_EDITS if rel != patch.STATE_TS),
     *((rel, text, damaged(text)) for rel, text in patch.MUSIC_SECTION_USES),
+    # The section's media, listeners and downloads in the chats and the settings.
+    *((rel, old, damaged(old)) for rel, old, _ in patch.MUSIC_CHAT_EDITS),
     ("src/layer.d.ts", "\nexport namespace MessageMedia {\n", "\nexport namespace MessageMedias {\n"),
     ("src/layer.d.ts", "export interface MethodDeclMap {\n", "export interface MethodsDeclMap {\n"),
     ("src/lib/mtproto/schema.ts", '"predicate":"messageMediaToDo"', '"predicate":"messageMediaPlumaTrack"'),
@@ -1282,6 +1284,28 @@ class UpstreamTest(unittest.TestCase):
                 with self.assertRaisesRegex(patch.PatchError, error):
                     patch.verify(tree, _)
                 (self.root / rel).write_text(text, encoding="utf-8")
+
+    def test_music_chats(self):
+        """The Music section in the chats (tasks 150-155): its doors stand behind the
+        section's gate, what a person listens to never takes the place of typing, and
+        the downloads are out of the reach of the cleaner of the cache."""
+        tree, c = self.run_patch()
+        self.assertIn("isMusicShown(", tree.read("src/components/chat/input.ts"))
+        self.assertIn("        if(isMusicShown(await apiManagerProxy.getAppConfig())) {\n"
+                      "          addRow('inputPrivacyKeyPlumaListening',",
+                      tree.read("src/components/sidebarLeft/tabs/privacyAndSecurity.tsx"))
+        self.assertIn("      if(!typingEl && listening) typingEl = getListeningStatus(", tree.read("src/lib/appImManager.ts"))
+        # The cleaner clears the storages it names; the last logout clears every one of the config.
+        self.assertNotIn("plumaMusic", tree.read("src/lib/constants.ts"))
+        storage = tree.read("src/lib/files/cacheStorage.ts")
+        self.assertIn("  plumaMusic: {\n    encryptable: false\n  }\n} satisfies", storage)
+        self.assertIn("const storageNames = Object.keys(cacheStorageDbConfig) as CacheStorageDbName[];", storage)
+        rel = "src/lib/appManagers/apiManager.ts"
+        text = tree.read(rel)
+        (self.root / rel).write_text(text.replace("        await wipeDownloads(userId)", "        await wipeNothing(userId)"),
+                                     encoding="utf-8")
+        with self.assertRaisesRegex(patch.PatchError, "the Music section in the chats"):
+            patch.verify(tree, c)
 
     def test_music_types_are_the_generators(self):
         """layer.d.ts has what upstream's own generator makes of the schema with

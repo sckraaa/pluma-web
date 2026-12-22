@@ -28,6 +28,9 @@ export type SavedItem =
   {kind: 'artist', item: Artist} |
   {kind: 'playlist', item: Playlist};
 
+/** What a person listens to; `left` is how many seconds that is known for */
+export type Listening = {userId: UserId, track?: Track, left: number};
+
 export type PlaybackState = 'playing' | 'paused' | 'stopped';
 
 export type PlaybackReport = {
@@ -37,3 +40,10 @@ export type PlaybackReport = {
   position: number,
   state: PlaybackState
 };
+
+export type DownloadError = 'space' | 'gone' | 'failed';
+export type DownloadStatus = {state: 'waiting' | 'loading' | 'done' | 'failed', progress?: number, error?: DownloadError};
+/** The new status of a track; nothing once it is not kept */
+export type DownloadChange = {id: MusicId, status?: DownloadStatus};
+/** A list kept as a whole */
+export type DownloadedPart = {kind: 'album', item: Album} | {kind: 'playlist', item: Playlist};

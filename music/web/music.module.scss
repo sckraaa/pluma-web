@@ -279,6 +279,12 @@ $bar-height: 3.5rem;
   color: var(--secondary-text-color);
 }
 
+.colPerformer,
+.colAlbum,
+.colTime {
+  display: none;
+}
+
 // a row keeps its text the whole width until the pointer comes; a finger has the menu alone
 .trackRow .heart:not(.heartOn) {
   display: none;
@@ -493,7 +499,7 @@ $bar-height: 3.5rem;
 // "Top picks for you": dark text on the card's own bright colour, in both themes
 .pick {
   position: relative;
-  width: 18.5rem;
+  width: 19rem;
   max-width: calc(100% - 1.5rem);
   height: 11.5rem;
   overflow: hidden;
@@ -526,9 +532,9 @@ $bar-height: 3.5rem;
 
 .pickCover {
   position: absolute;
-  inset-inline-end: 1.25rem;
+  inset-inline-end: 1.125rem;
   top: 1.75rem;
-  width: 7rem;
+  width: 6.5rem;
   border-radius: .875rem;
   transform: rotate(6deg);
   box-shadow: 0 .5rem 1.25rem rgba(0, 0, 0, .35);
@@ -536,9 +542,9 @@ $bar-height: 3.5rem;
 
 .pickFan {
   position: absolute;
-  inset-inline-end: 1.5rem;
-  top: 2.5rem;
-  width: 7.5rem;
+  inset-inline-end: .75rem;
+  top: 2.25rem;
+  width: 6.75rem;
   height: 6rem;
 }
 
@@ -546,7 +552,7 @@ $bar-height: 3.5rem;
   position: absolute;
   top: .25rem;
   inset-inline-start: 0;
-  width: 5.25rem;
+  width: 4.75rem;
   border-radius: .75rem;
   transform: rotate(-9deg);
   transform-origin: bottom;
@@ -554,13 +560,13 @@ $bar-height: 3.5rem;
 
   &:nth-child(2) {
     top: -.25rem;
-    inset-inline-start: 1.25rem;
+    inset-inline-start: 1rem;
     z-index: 1;
     transform: rotate(3deg);
   }
 
   &:nth-child(3) {
-    inset-inline-start: 2.5rem;
+    inset-inline-start: 2rem;
     transform: rotate(15deg);
   }
 }
@@ -573,8 +579,9 @@ $bar-height: 3.5rem;
 }
 
 .pickText {
+  // * it ends where the covers begin, their turned corners included: no word goes under them
   position: relative;
-  max-width: 9.75rem;
+  width: 10.5rem;
   padding: 1.125rem 0 0 1.25rem;
   text-align: start;
 }
@@ -724,6 +731,19 @@ $bar-height: 3.5rem;
   }
 }
 
+.headInfo {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+
+  .wideButtons {
+    align-self: stretch;
+    margin-inline: -.75rem;
+  }
+}
+
 .headTitle {
   max-width: 100%;
   margin: 1.25rem 0 0;
@@ -763,10 +783,54 @@ $bar-height: 3.5rem;
   color: var(--secondary-text-color);
 }
 
-.headHeart {
-  position: absolute !important;
+.headButtons {
+  position: absolute;
   top: .5rem;
   inset-inline-end: .75rem;
+  display: flex;
+  flex-direction: column;
+}
+
+.ring {
+  display: block;
+  width: 1.25rem;
+  height: 1.25rem;
+  fill: none;
+  stroke-width: 2;
+  transform: rotate(-90deg);
+}
+
+.ringTrack {
+  stroke: currentColor;
+  opacity: .25;
+}
+
+.ringFill {
+  stroke: currentColor;
+  stroke-linecap: round;
+}
+
+.rowDownload {
+  display: flex;
+  flex: 0 0 auto;
+  padding: .5rem .25rem;
+  font-size: 1.25rem;
+  color: var(--secondary-text-color);
+}
+
+.rowDownloaded {
+  color: var(--primary-color);
+}
+
+.downloadsAbout {
+  padding: .5rem 1rem 0;
+  font-size: var(--font-size-14);
+  line-height: 1.25rem;
+  color: var(--secondary-text-color);
+}
+
+.danger {
+  color: var(--danger-color) !important;
 }
 
 .headActions {
@@ -878,7 +942,7 @@ $bar-height: 3.5rem;
   height: $bar-height;
   padding-inline: .5rem .25rem;
   border-radius: 1rem;
-  background-color: var(--surface-color);
+  background-color: color-mix(in srgb, var(--primary-text-color) 5%, var(--surface-color));
   box-shadow: 0 0 0 1px var(--border-color), 0 .25rem 1rem rgba(0, 0, 0, .16);
 }
 
@@ -897,15 +961,51 @@ $bar-height: 3.5rem;
   }
 }
 
+// the whole bar opens the player, under the buttons
+.barOpen {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.barTrack {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  min-width: 0;
+}
+
+.barMiddle,
+.barEnd,
+.barButtons {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+}
+
+.barWide,
+.barWideLine {
+  display: none !important;
+}
+
+.barCover,
+.barText {
+  pointer-events: none;
+}
+
 .barCover {
   width: 2.5rem;
   border-radius: .375rem;
 }
 
 .barText {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   padding-inline: .625rem .25rem;
+}
+
+.barTrack .heart {
+  margin-inline-start: auto;
 }
 
 .barTitle,
@@ -932,7 +1032,10 @@ $bar-height: 3.5rem;
   color: var(--danger-color);
 }
 
-.bar > button {
+.barTrack > button,
+.barButtons > button,
+.barEnd > button {
+  position: relative;
   flex: 0 0 auto;
   width: 2.25rem;
   height: 2.25rem;
@@ -987,4 +1090,424 @@ $bar-height: 3.5rem;
   position: relative;
   flex: 1;
   min-height: 0;
+}
+
+// --- The page of an artist ---
+
+.hero {
+  position: relative;
+  overflow: hidden;
+}
+
+.heroBackdrop {
+  display: none;
+}
+
+.heroPhoto {
+  border-radius: 0 !important;
+
+  .coverIcon {
+    font-size: 7rem;
+  }
+}
+
+.heroNames {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  align-items: flex-end;
+  gap: .75rem;
+  padding: 5rem 1rem 1rem;
+  color: #fff;
+  background: linear-gradient(transparent, rgba(0, 0, 0, .65));
+}
+
+.heroTitle {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: 1.875rem;
+  line-height: 2.25rem;
+  font-weight: var(--font-weight-bold);
+  overflow-wrap: anywhere;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, .35);
+}
+
+.heroPlay {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 3rem;
+  height: 3rem;
+  border-radius: 50%;
+  font-size: 1.5rem;
+  color: var(--surface-color);
+  background-color: var(--primary-color);
+
+  &:disabled {
+    opacity: .5;
+  }
+}
+
+.buttonPreloader {
+  position: relative !important;
+  width: 1.25rem !important;
+  height: 1.25rem !important;
+  margin: 0 !important;
+  transform: none !important;
+}
+
+.latest {
+  display: flex;
+  align-items: center;
+  gap: .875rem;
+  width: calc(100% - 1rem);
+  margin: .5rem .5rem 0;
+  padding: .5rem;
+  border-radius: 1rem;
+  text-align: start;
+}
+
+@media (hover: hover) {
+  .latest:hover {
+    background-color: var(--light-secondary-text-color);
+  }
+}
+
+.latestCover {
+  width: 6.5rem;
+}
+
+.latestNames {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.latestCaption {
+  font-size: .6875rem;
+  line-height: 1rem;
+  font-weight: var(--font-weight-bold);
+  text-transform: uppercase;
+  color: var(--secondary-text-color);
+}
+
+.latestTitle {
+  line-height: 1.375rem;
+  color: var(--primary-text-color);
+  overflow-wrap: anywhere;
+}
+
+// --- The whole window ---
+// On a computer the section takes the window and not the column of the chats (the owner, 2026-12-22):
+// shelves and grids as wide as it is, lists of tracks with columns, the bar with all its buttons. A
+// narrow window has the one column, as a phone does. Upstream's left column stays what it is for its
+// neighbours: it lies over them, and gives them back the room it takes.
+
+@media only screen and (min-width: 926px) {
+  // * a screen slides in from beyond the edge of the window here: a press or the focus that comes to it
+  // * meanwhile would scroll the whole page aside, which `hidden` allows and `clip` does not
+  :global(body):has(:global(#column-left) .tab:global(.active)) {
+    overflow: clip;
+  }
+
+  :global(#column-left):has(.tab:global(.active)) {
+    --music-width: calc(100% - var(--page-chats-padding) * 2 - var(--folders-sidebar-offset));
+
+    flex: 0 0 auto;
+    width: var(--music-width);
+    margin-inline-end: calc(var(--left-column-visual-width) - var(--music-width));
+    z-index: 5;
+    overflow: clip;
+
+    // * the list of chats keeps its width as the section comes over it
+    :global(.item-main) {
+      width: var(--left-column-visual-width);
+    }
+  }
+}
+
+.tab {
+  container-type: inline-size;
+}
+
+@container (min-width: 700px) {
+  .screen {
+    --wide-margin: 2rem;
+
+    padding: 0 calc(var(--wide-margin) - #{$margin}) 7rem;
+  }
+
+  .card {
+    width: 11rem;
+  }
+
+  .cardCircle {
+    width: 9rem;
+  }
+
+  .cardWide {
+    width: 100%;
+  }
+
+  .grid {
+    grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+    gap: 1.5rem;
+  }
+
+  .tiles {
+    grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+  }
+
+  .shelfTitle {
+    font-size: 1.5rem;
+    line-height: 2rem;
+  }
+
+  .shelfList {
+    gap: 1.25rem;
+  }
+
+  .column {
+    width: 23rem;
+  }
+
+  .searchField,
+  .scopes {
+    max-width: 36rem;
+  }
+
+  .wideButtons {
+    max-width: 24rem;
+  }
+
+  // * the columns of a list: the performer and the album leave the lines under the title
+  .trackWide {
+    .trackSubtitle {
+      display: none;
+    }
+
+    // * alone in its place, the title stands in the middle of the row
+    :global(.row-title-row),
+    > .rowTitle {
+      grid-row: 1 / -1;
+      align-self: center;
+    }
+
+    .colPerformer,
+    .colAlbum,
+    .colTime {
+      display: block;
+      flex: 0 0 auto;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      text-align: start;
+      font-size: var(--font-size-15);
+      color: var(--secondary-text-color);
+    }
+
+    .colPerformer {
+      width: 22cqw;
+      padding-inline: 1rem;
+    }
+
+    .colAlbum {
+      width: 24cqw;
+      padding-inline-end: 1rem;
+    }
+
+    .colTime {
+      width: 3.5rem;
+      text-align: end;
+      font-variant-numeric: tabular-nums;
+    }
+
+    // * they stand in their places whatever the pointer is over
+    .heart:not(.heartOn) {
+      display: flex;
+      opacity: 0;
+    }
+
+    &:hover .heart,
+    &:focus-within .heart {
+      opacity: 1;
+    }
+  }
+
+  .head {
+    flex-direction: row;
+    align-items: flex-end;
+    gap: 2rem;
+    padding: 1rem $margin 1rem;
+    text-align: start;
+  }
+
+  .headCover {
+    width: 15rem;
+  }
+
+  .headInfo {
+    align-items: flex-start;
+
+    .wideButtons {
+      width: 24rem;
+      max-width: 100%;
+      margin: 1rem 0 0;
+    }
+  }
+
+  .headButtons {
+    position: relative;
+    top: auto;
+    inset-inline-end: auto;
+    flex-direction: row;
+    align-self: flex-end;
+    margin-inline-start: auto;
+    padding-bottom: .125rem;
+  }
+
+  .headTitle {
+    margin: 0;
+    font-size: 2.25rem;
+    line-height: 2.625rem;
+  }
+
+  .hero {
+    display: flex;
+    align-items: flex-end;
+    gap: 2rem;
+    margin: .5rem $margin 0;
+    padding: 2rem;
+    border-radius: 1.5rem;
+  }
+
+  .heroBackdrop {
+    position: absolute;
+    inset: 0;
+    display: block;
+
+    > * {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 120%;
+      transform: translate(-50%, -50%);
+      filter: blur(3rem) saturate(1.3);
+    }
+
+    &:after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background-color: rgba(0, 0, 0, .45);
+    }
+  }
+
+  .heroPhoto {
+    width: 14rem;
+    border-radius: 50% !important;
+    box-shadow: 0 .75rem 1.5rem rgba(0, 0, 0, .3);
+  }
+
+  .heroNames {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 0;
+    background: none;
+  }
+
+  .heroTitle {
+    font-size: 3rem;
+    line-height: 3.5rem;
+  }
+
+  .heroPlay {
+    width: 3.75rem;
+    height: 3.75rem;
+    font-size: 1.75rem;
+  }
+
+  .headActions {
+    justify-content: flex-start;
+    padding: .5rem $margin 0;
+  }
+
+  .latest {
+    width: 32rem;
+    max-width: calc(100% - 1rem);
+  }
+
+  .barPlace {
+    inset-inline: 1rem;
+    bottom: 1rem;
+  }
+
+  .bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(16rem, 34rem) minmax(0, 1fr);
+    gap: 1rem;
+    height: 5rem;
+    padding-inline: 1rem;
+    border-radius: 1.5rem;
+  }
+
+  .barLine {
+    display: none;
+  }
+
+  .barWide {
+    display: flex !important;
+  }
+
+  .barWideLine {
+    display: grid !important;
+    grid-template-columns: 2.5rem 1fr 2.5rem;
+    align-items: center;
+    gap: .5rem;
+    width: 100%;
+    font-size: var(--font-size-12);
+    font-variant-numeric: tabular-nums;
+    color: var(--secondary-text-color);
+
+    > :last-child {
+      text-align: end;
+    }
+  }
+
+  .barMiddle {
+    position: relative;
+    flex-direction: column;
+    justify-content: center;
+  }
+
+  .barButtons {
+    gap: 1rem;
+  }
+
+  .barEnd {
+    justify-content: flex-end;
+    gap: .25rem;
+  }
+
+  .barTrack .heart {
+    margin-inline-start: .25rem;
+  }
+
+  .barCover {
+    width: 3.5rem;
+    border-radius: .5rem;
+  }
+
+  .barVolume {
+    position: relative;
+    align-items: center;
+    width: 6rem;
+    margin-inline: .5rem;
+
+    > * {
+      width: 100%;
+    }
+  }
 }

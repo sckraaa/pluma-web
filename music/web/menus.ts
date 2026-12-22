@@ -3,10 +3,12 @@ import {toastNew} from '@components/toast';
 import {logger} from '@lib/logger';
 import rootScope from '@lib/rootScope';
 import {PLAY_ERROR_KEYS, toMusicError} from '@components/plumaMusic/errors';
+import {downloadOf, removeDownloads, toggleDownload} from '@components/plumaMusic/downloaded';
 import {isSaved, toggleSaved} from '@components/plumaMusic/library';
 import player from '@components/plumaMusic/player';
 import showPlaylistPicker from '@components/plumaMusic/playlistPopups';
-import type {MusicNavigation} from '@components/plumaMusic/screen';
+import {shareMusic} from '@components/plumaMusic/share';
+import type {PlayerNavigation} from '@components/plumaMusic/screen';
 import type {MusicId, SavedItem, Track} from '@components/plumaMusic/types';
 
 const log = logger('PLUMA-MUSIC-MENU');
@@ -87,13 +89,28 @@ export function getTracksMenu(getTracks: () => MaybePromise<Track[]>, verify = (
 
 export function getTrackMenu(
   track: Track,
-  navigation: MusicNavigation,
+  navigation: PlayerNavigation,
   options: {onRemove?: () => void} = {}
 ): ButtonMenuItemOptionsVerifiable[] {
   return [
     ...getTracksMenu(() => [track], () => player.canPlay(track)),
     ...getLibraryButtons({kind: 'track', item: track}),
     {
+      icon: 'download',
+      text: 'Pluma.Music.Download',
+      onClick: () => void toggleDownload(track),
+      verify: () => !downloadOf(track.id) && player.canPlay(track)
+    }, {
+      icon: 'delete',
+      text: 'Pluma.Music.RemoveDownload',
+      onClick: () => void removeDownloads([track.id]),
+      verify: () => !!downloadOf(track.id)
+    },
+    {
+      icon: 'forward',
+      text: 'Pluma.Music.SendToChat',
+      onClick: () => shareMusic({kind: 'track', item: track}, player.isCurrent(track.id) ? player.time : 0)
+    }, {
       icon: 'livestream',
       text: 'Pluma.Music.StartRadio',
       onClick: () => startRadio(track.id, player.canPlay(track) ? track : undefined)

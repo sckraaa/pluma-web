@@ -4,16 +4,23 @@ import type {
   InputPlumaMusicPlaylist,
   PlumaMusicChart,
   PlumaMusicFilter,
-  PlumaMusicItems
+  PlumaMusicItems,
+  PlumaUserListening
 } from '@layer';
 import {AppManager} from '@appManagers/manager';
 import pause from '@helpers/schedulers/pause';
+import CacheStorageController from '@lib/files/cacheStorage';
+import getDownloadMediaDetails from '@appManagers/utils/download/getDownloadMediaDetails';
+import {MusicDownloads} from '@components/plumaMusic/downloads';
 import {getErrorType} from '@components/plumaMusic/errors';
+import {getMusicItem, MusicMedia} from '@components/plumaMusic/media';
 import type {
   Album,
   Artist,
   ChartName,
+  DownloadedPart,
   LibraryIds,
+  Listening,
   MusicFilter,
   MusicId,
   MusicItems,
@@ -60,18 +67,40 @@ export default class AppPlumaMusicManager extends AppManager {
   private pages = new Map<string, {hash: string | number, value: MusicItems | PlaylistPage}>();
   private libraryIds: {hash: string | number} & LibraryIds;
 
+  private downloads: MusicDownloads;
+
   private lastPlayer: string;
   private report: PlaybackReport;
   private reporting: Promise<void>;
 
   protected after() {
     this.apiUpdatesManager.addMultipleEventsListeners({
-      updatePlumaMusicLibrary: () => this.onLibraryChange()
+      updatePlumaMusicLibrary: () => this.onLibraryChange(),
+      updatePlumaUserListening: ({listening}) => {
+        this.rootScope.dispatchEvent('pluma_music_listening', this.toListening(listening));
+      }
     });
   }
 
   private onLibraryChange() {
     this.rootScope.dispatchEvent('pluma_music_library', undefined);
+  }
+
+  /** The end of it by the server's clock is told as seconds from now, whatever the clock here says */
+  private toListening({user_id, track, expires}: PlumaUserListening): Listening {
+    return {
+      userId: user_id,
+      track: track && this.saveTracks([track])[0],
+      left: expires - this.timeManager.getServerTime()
+    };
+  }
+
+  /** What the people listen to now; one who does not, or hides it, has no track */
+  public async getListening(userIds: UserId[]) {
+    const found = await this.apiManager.invokeApi('plumaMusic.getListening', {
+      id: userIds.map((userId) => this.appUsersManager.getUserInput(userId))
+    });
+    return found.map((listening) => this.toListening(listening));
   }
 
   // * the covers: photos of the server, which have no reference to go stale
@@ -134,6 +163,11 @@ export default class AppPlumaMusicManager extends AppManager {
     return value;
   }
 
+  /** The picture of the section's media in a message, saved as those of its lists are */
+  public saveMessageMedia(media: MusicMedia) {
+    this.saveCover(getMusicItem(media).item);
+  }
+
   public async getHome(): Promise<Section[]> {
     const kept = this.home;
     const result = await this.apiManager.invokeApi('plumaMusic.getHome', {hash: kept?.hash ?? 0});
@@ -178,6 +212,13 @@ export default class AppPlumaMusicManager extends AppManager {
     }
 
     return this.saveItems(items);
+  }
+
+  /** The words of a track; with times, each line has its own */
+  public async getLyrics(id: MusicId) {
+    const {pFlags, lines} = await this.apiManager.invokeApi('plumaMusic.getLyrics', {track_id: id});
+    const synced = !!pFlags.synced && lines.every(({time_ms}) => time_ms !== undefined);
+    return {synced, lines: lines.map(({time_ms, text}) => ({time: time_ms && time_ms / 1000, text}))};
   }
 
   public getSuggestions(q: string) {
@@ -319,6 +360,57 @@ export default class AppPlumaMusicManager extends AppManager {
       track: this.saveTracks([track])[0],
       doc: this.appDocsManager.saveDoc(document as Document.document, {type: 'plumaTrack', trackId: id})
     };
+  }
+
+  /** The clip of a track, a video of the server's like any other */
+  public async getTrackClip(id: MusicId) {
+    const document = await this.apiManager.invokeApi('plumaMusic.getTrackClip', {id});
+    return this.appDocsManager.saveDoc(document as Document.document, {type: 'plumaTrack', trackId: id, isClip: true});
+  }
+
+  // --- The music kept in this browser (downloads.ts) ---
+
+  private get kept() {
+    return this.downloads ??= new MusicDownloads({
+      userId: () => this.appUsersManager.getSelf().id,
+      storage: new CacheStorageController('plumaMusic'),
+      getTrackFile: (id) => this.getTrackFile(id),
+      download: (doc) => this.apiFileManager.downloadMedia({media: doc}),
+      uncache: (doc) => {
+        const {fileName} = getDownloadMediaDetails({media: doc});
+        this.apiFileManager.delete(fileName).catch((err) => this.log.error('the cached copy stays', err));
+      },
+      onChange: (changes) => this.rootScope.dispatchEvent('pluma_music_downloads', changes),
+      log: this.log.error
+    });
+  }
+
+  public getDownloadStatuses() {
+    return this.kept.getStatuses();
+  }
+
+  public getDownloads() {
+    return this.kept.getAll();
+  }
+
+  public getDownload(id: MusicId) {
+    return this.kept.get(id);
+  }
+
+  public addDownloads(tracks: Track[], list?: DownloadedPart) {
+    return this.kept.add(tracks, list);
+  }
+
+  public removeDownloads(ids: MusicId[]) {
+    return this.kept.remove(ids);
+  }
+
+  public removeDownloadedList(list: DownloadedPart) {
+    return this.kept.removeList(list);
+  }
+
+  public removeAllDownloads() {
+    return this.kept.removeAll();
   }
 
   /**

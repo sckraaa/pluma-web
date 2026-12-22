@@ -33,13 +33,13 @@ export function followingInQueue<T>(entries: readonly QueueEntry<T>[], index: nu
 }
 
 /** The playable entries on one side of `index`, and with `withOther` those of the other side beyond them */
-export function sideOfQueue<T>(
-  entries: readonly QueueEntry<T>[],
+export function sideOfQueue<T, E extends QueueEntry<T>>(
+  entries: readonly E[],
   index: number,
   after: boolean,
   withOther: boolean,
   canPlay: Playable<T>
-): QueueEntry<T>[] {
+): E[] {
   const next = entries.slice(index + 1), previous = entries.slice(0, Math.max(index, 0));
   const side = after ?
     [...next, ...(withOther ? previous : [])] :

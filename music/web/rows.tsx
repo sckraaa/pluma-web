@@ -3,16 +3,18 @@ import {ButtonIconTsx} from '@components/buttonIconTsx';
 import {IconTsx} from '@components/iconTsx';
 import {PreloaderTsx} from '@components/putPreloader';
 import Row from '@components/rowTsx';
-import I18n, {i18n} from '@lib/langPack';
+import I18n, {i18n, LangPackKey} from '@lib/langPack';
 import classNames from '@helpers/string/classNames';
-import {Heart} from '@components/plumaMusic/controls';
+import toHHMMSS from '@helpers/string/toHHMMSS';
+import {DownloadMark, Heart} from '@components/plumaMusic/controls';
 import Cover from '@components/plumaMusic/cover';
+import {downloadOf, toggleDownload} from '@components/plumaMusic/downloaded';
 import {getTrackMenu} from '@components/plumaMusic/menus';
 import {Colors, getColorsOf} from '@components/plumaMusic/palette';
 import player from '@components/plumaMusic/player';
 import type {PlayOptions} from '@components/plumaMusic/playerCore';
 import {TAB_INDEX, useMusicNavigation} from '@components/plumaMusic/screen';
-import type {Artist, Track} from '@components/plumaMusic/types';
+import type {Artist, DownloadStatus, Track} from '@components/plumaMusic/types';
 import type {Photo} from '@layer';
 import styles from '@components/plumaMusic/music.module.scss';
 
@@ -37,12 +39,23 @@ function ExplicitBadge() {
   return <span class={styles.explicit} role="img" aria-label={I18n.format('Pluma.Music.Explicit', true)}>E</span>;
 }
 
+const DOWNLOAD_KEYS: Record<DownloadStatus['state'], LangPackKey> = {
+  waiting: 'Pluma.Music.DownloadWaiting',
+  loading: 'Pluma.Music.Downloading',
+  done: 'Pluma.Music.Downloaded',
+  failed: 'Pluma.Music.DownloadFailed'
+};
+
 /** A track of a list. A press plays the list from it; on the current track it pauses and goes on. */
 export function TrackRow(props: {
   track: Track,
   tracks: Track[],
   index: number,
   playOptions?: PlayOptions,
+  /** On the page of an album: no column for it, and none for a performer who is the album's */
+  noAlbum?: boolean,
+  /** In a shelf, which is narrow in any window */
+  compact?: boolean,
   /** Its place, in a chart or on an album */
   place?: number,
   noCover?: boolean,
@@ -58,13 +71,17 @@ export function TrackRow(props: {
   const navigation = useMusicNavigation();
   const isCurrent = () => player.isCurrent(props.track.id);
   const canPlay = () => player.canPlay(props.track);
+  const download = () => downloadOf(props.track.id);
+  const downloadText = () => I18n.format(download()?.error === 'space' ?
+    'Pluma.Music.DownloadNoSpace' :
+    DOWNLOAD_KEYS[download()?.state] ?? 'Pluma.Music.Download', true);
   let openMenu: (e: MouseEvent) => void;
 
   return (
     <Row
       ref={(el: HTMLElement) => props.ref?.(el)}
       style={props.style}
-      class={classNames(styles.row, styles.trackRow, isCurrent() && styles.rowCurrent, !canPlay() && styles.rowGone)}
+      class={classNames(styles.row, styles.trackRow, !props.compact && styles.trackWide, isCurrent() && styles.rowCurrent, !canPlay() && styles.rowGone)}
       aria-disabled={!canPlay() || undefined}
       clickable={!props.handle && (() => {
         if(isCurrent()) {
@@ -89,13 +106,37 @@ export function TrackRow(props: {
         <span class={styles.rowTitleText} dir="auto">{props.track.title}</span>
         <Show when={props.track.pFlags.explicit}><ExplicitBadge /></Show>
       </Row.Title>
-      <Row.Subtitle class={styles.rowTitleText}>
+      <Row.Subtitle class={classNames(styles.rowTitleText, styles.trackSubtitle)}>
         <Show when={canPlay()} fallback={i18n('Pluma.Music.TrackUnavailable')}>
           {props.subtitle ?? props.track.performer}
         </Show>
       </Row.Subtitle>
       <Row.RightContent class={styles.rowRight}>
+        {/* the columns of a wide window; a narrow one has the performer under the title alone */}
+        <Show when={!props.compact}>
+          <span class={styles.colPerformer} dir="auto">
+            {canPlay() ? !(props.noAlbum && props.subtitle === '') && props.track.performer : i18n('Pluma.Music.TrackUnavailable')}
+          </span>
+          <Show when={!props.noAlbum}><span class={styles.colAlbum} dir="auto">{props.track.album}</span></Show>
+          <span class={styles.colTime}>{props.track.duration ? toHHMMSS(props.track.duration) : ''}</span>
+        </Show>
         <Show when={!props.handle} fallback={props.handle}>
+          <Show when={download()}>
+            <button
+              type="button"
+              class={classNames(styles.rowDownload, download().state === 'done' && styles.rowDownloaded)}
+              tabIndex={download().state === 'failed' ? TAB_INDEX : -1}
+              disabled={download().state !== 'failed'}
+              title={downloadText()}
+              aria-label={downloadText()}
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleDownload(props.track);
+              }}
+            >
+              <DownloadMark status={download()} />
+            </button>
+          </Show>
           <Heart item={{kind: 'track', item: props.track}} />
           <ButtonIconTsx
             icon="more"

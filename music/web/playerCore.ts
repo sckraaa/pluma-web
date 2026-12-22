@@ -17,12 +17,33 @@ const PREPARING_LIMIT = 3 * 60e3;
 /** How long a document is played without asking for it anew: its reference and its copy live longer */
 const FILE_AGE = 30 * 60e3;
 const REPORT_EVERY = 60e3;
-/** A radio goes on: more of it is asked for when this many tracks are left */
-const RADIO_AHEAD = 3;
+/** A queue that goes on (a radio, the music of a chat) asks for more when this many tracks are left */
+const AHEAD = 3;
 /** Seconds a track plays after its file was asked for anew until that counts as mended */
 const RETRY_PROVED = 10;
 
-type TrackFile = {track: Track, doc: MyDocument};
+export type TrackFile = {
+  track: Track,
+  doc: MyDocument,
+  /** The file is on this device: it plays from here, whatever the network and the server are at */
+  url?: string
+};
+
+/** The message of a chat a track was played from */
+export type MessageRef = {peerId: PeerId, mid: number, threadId?: number};
+
+export type PlayerEntry = QueueEntry<Track> & {
+  source?: MessageRef,
+  /** An audio file of a chat, among the tracks of its music: it plays in its own message */
+  message?: Message.message,
+  /** The timecode its message was sent with */
+  startAt?: number,
+  /** Added after the end of what the user chose (autoplay) */
+  auto?: boolean
+};
+
+/** The entries beyond one end of the queue; none at the end of the list */
+export type QueueSource = (edge: PlayerEntry, after: boolean) => Promise<PlayerEntry[]>;
 
 export type PlayerDeps = {
   controller: Pick<AppMediaPlaybackController, 'addMedia' | 'addEventListener' | 'setSearchContext' | 'setTargets' |
@@ -31,6 +52,8 @@ export type PlayerDeps = {
   getRadio: (seed: MusicId) => Promise<Track[]>,
   report: (id: MusicId, position: number, state: PlaybackState) => void,
   createMessage: (doc: MyDocument, mid: number) => Promise<Message.message>,
+  /** Whether the queue goes on with a radio after its last track */
+  isAutoplay: () => boolean,
   /** Downloads a document the browser cannot stream; resolves at once for one it can */
   prepareDocument: (doc: MyDocument) => Promise<unknown>,
   /** Tells the user why a track did not start */
@@ -41,7 +64,7 @@ export type PlayerDeps = {
 export type PlayerStatus = 'idle' | 'preparing' | 'playing' | 'paused' | 'failed';
 
 export type PlayerState = {
-  entries: QueueEntry<Track>[],
+  entries: PlayerEntry[],
   /** The entry that plays or is about to; -1 with no queue */
   index: number,
   status: PlayerStatus,
@@ -51,6 +74,8 @@ export type PlayerState = {
   gone: Record<string, true>,
   /** The element of the current track, while there is one */
   media: HTMLMediaElement | undefined,
+  /** Where the track that is awaited will start from, in seconds */
+  startsAt: number,
   /** The element knows how long the track is: there is a line to seek by */
   loaded: boolean
 };
@@ -64,7 +89,7 @@ export type PlayOptions = {
   more?: () => Promise<Track[]>
 };
 
-const toEntries = (tracks: Track[]): QueueEntry<Track>[] => tracks.map((track) => ({mid: nextMusicMid(), track}));
+const toEntries = (tracks: Track[]): PlayerEntry[] => tracks.map((track) => ({mid: nextMusicMid(), track}));
 
 /**
  * The queue as the app's player reads it (MediaListLoader): "next" and "previous" of the bar over a
@@ -123,8 +148,8 @@ export class MusicPlayer {
   private turn = 0;
   /** Changes with every queue: what is still on its way belongs to the one it was asked for */
   private queue = 0;
-  private radio = false;
-  private extending: Promise<void>;
+  private source: QueueSource;
+  private extending: {before?: Promise<void>, after?: Promise<void>} = {};
   private position = 0;
   /** The entry whose media failed and was asked for anew, and the place it went on from */
   private retried: {mid: number, position: number};
@@ -141,10 +166,11 @@ export class MusicPlayer {
       buffering: false,
       gone: {},
       media: undefined,
+      startsAt: 0,
       loaded: false
     });
 
-    deps.controller.addEventListener('play', ({message, media}) => this.onControllerPlay(message.mid, media));
+    deps.controller.addEventListener('play', ({message, media}) => this.onControllerPlay(message, media));
     // * another sound takes the turn (a voice message being recorded, a video opened)
     deps.controller.addEventListener('singleMedia', () => this.cancelPreparing());
     deps.controller.addEventListener('stop', () => this.release());
@@ -154,8 +180,19 @@ export class MusicPlayer {
     return this.loader = new QueueListLoader(this);
   };
 
+  public get currentEntry(): PlayerEntry | undefined {
+    return this.state.entries[this.state.index];
+  }
+
+  /** Itself and not the store's proxy of it: it goes to the worker, which takes no proxies */
   public get current(): Track | undefined {
-    return this.state.entries[this.state.index]?.track;
+    const track = this.currentEntry?.track;
+    return track && unwrap(track);
+  }
+
+  /** Where the current track is, in seconds, also while its file is awaited; not reactive */
+  public get time() {
+    return this.position;
   }
 
   public canPlay = (track: Track) => {
@@ -166,22 +203,20 @@ export class MusicPlayer {
     return this.current?.id === id;
   }
 
+  /** Whether the message is the one whose track plays: the same track played elsewhere is not */
+  public isMessageCurrent(peerId: PeerId, mid: number) {
+    const source = this.currentEntry?.source;
+    return !!source && source.mid === mid && source.peerId === peerId;
+  }
+
   // --- The queue ---
 
   public play(tracks: Track[], index = 0, {startAt = 0, radio = false, more}: PlayOptions = {}) {
-    const track = tracks[index];
-    if(!track) {
+    if(!this.setQueue(toEntries(tracks), index, radio ? this.radioSource : undefined)) {
       return;
     }
 
-    if(!this.canPlay(track)) {
-      this.deps.notify('gone');
-      return;
-    }
-
-    this.radio = radio;
-    this.setState('entries', toEntries(tracks));
-    const queue = ++this.queue;
+    const {queue} = this;
     more?.().then((rest) => {
       if(queue === this.queue && rest.length) this.append(toEntries(rest));
     }, (err) => {
@@ -189,6 +224,37 @@ export class MusicPlayer {
     });
     return this.load(index, {startAt});
   }
+
+  /** Plays an entry whose neighbours the source gives: a track of a chat among the chat's music */
+  public playEntry(entry: PlayerEntry, source: QueueSource) {
+    return this.setQueue([entry], 0, source) && this.load(0);
+  }
+
+  private setQueue(entries: PlayerEntry[], index: number, source: QueueSource) {
+    const entry = entries[index];
+    if(!entry) {
+      return false;
+    }
+
+    if(!this.canPlay(entry.track)) {
+      this.deps.notify('gone');
+      return false;
+    }
+
+    // * told of what played before as it stops, by its own name
+    this.source = source;
+    this.extending = {};
+    ++this.queue;
+    this.setState({entries, index});
+    return true;
+  }
+
+  private radioSource: QueueSource = async(edge, after) => {
+    if(!after) return [];
+    const tracks = await this.deps.getRadio(edge.track.id);
+    const known = new Set(this.state.entries.map(({track}) => '' + track.id));
+    return toEntries(tracks.filter(({id}) => !known.has('' + id)));
+  };
 
   /** Plays the first track of the list that can be played */
   public playAll(tracks: Track[], options: PlayOptions & {shuffled?: boolean} = {}) {
@@ -203,7 +269,7 @@ export class MusicPlayer {
     return this.play(queue, index, {...options, more: more && shuffled ? () => more().then((rest) => shuffle(rest)) : more});
   }
 
-  private append(entries: QueueEntry<Track>[]) {
+  private append(entries: PlayerEntry[]) {
     this.setState('entries', (old) => [...old, ...entries]);
     // * the last track may have had nothing after it
     if(this.state.status === 'playing') this.fetchNext();
@@ -216,7 +282,9 @@ export class MusicPlayer {
     }
 
     const entries = toEntries(tracks);
-    const at = next ? this.state.index + 1 : this.state.entries.length;
+    // * what the user asks for goes before what autoplay has added
+    const auto = this.state.entries.findIndex((entry, at) => entry.auto && at > this.state.index);
+    const at = next ? this.state.index + 1 : auto < 0 ? this.state.entries.length : auto;
     this.setState('entries', (old) => [...old.slice(0, at), ...entries, ...old.slice(at)]);
     this.fetchNext();
   }
@@ -226,8 +294,39 @@ export class MusicPlayer {
     return sideOfQueue(entries, index, after, withOther, this.canPlay).map((entry) => this.toItem(entry));
   }
 
-  private toItem({mid}: QueueEntry<Track>): MediaItem {
-    return {peerId: this.peerId, mid};
+  /** Takes entries out of the queue; the current one stays */
+  public remove(isRemoved: (entry: PlayerEntry) => boolean) {
+    const {entries, index} = this.state;
+    const current = entries[index];
+    const left = entries.filter((entry) => entry === current || !isRemoved(entry));
+    if(left.length === entries.length) return;
+    this.setState({entries: left, index: left.indexOf(current)});
+    if(this.state.status === 'playing') this.fetchNext();
+  }
+
+  /** Puts what follows the current track in another order: the entries by their ids */
+  public reorderNext(mids: number[]) {
+    const {entries, index} = this.state;
+    const places = new Map(mids.map((mid, place) => [mid, place]));
+    const next = entries.slice(index + 1).sort((a, b) => (places.get(a.mid) ?? Infinity) - (places.get(b.mid) ?? Infinity));
+    // * what was put above it by hand is no longer the radio's
+    this.setState('entries', [...entries.slice(0, index + 1), ...next]);
+    if(this.state.status === 'playing') this.fetchNext();
+  }
+
+  public shuffleNext() {
+    this.reorderNext(shuffle(this.state.entries.slice(this.state.index + 1)).map(({mid}) => mid));
+  }
+
+  /** Autoplay was turned on or off: the radio joins the queue or leaves it */
+  public updateAutoplay() {
+    if(this.state.index < 0) return;
+    if(this.deps.isAutoplay()) this.extend(true);
+    else this.remove(({auto}) => auto);
+  }
+
+  private toItem({mid, message}: PlayerEntry): MediaItem {
+    return {peerId: message?.peerId ?? this.peerId, mid};
   }
 
   private peerId: PeerId = NULL_PEER_ID;
@@ -253,21 +352,59 @@ export class MusicPlayer {
     this.jump(1);
   }
 
-  public toggle() {
-    const {status, index, media} = this.state;
-    if(index < 0) {
+  /** Back to the start of the track, or, pressed there, to the one before */
+  public previous() {
+    const {media} = this.state;
+    if(media && media.currentTime > 5) {
+      this.seek(0);
+    } else if(!this.jump(-1)) {
+      this.seek(0);
+    }
+  }
+
+  /** Goes to an entry of the queue */
+  public goTo(mid: number) {
+    const {entries, index} = this.state;
+    const to = entries.findIndex((entry) => entry.mid === mid);
+    if(to < 0 || to === index) return;
+    if(!this.canPlay(entries[to].track)) {
+      this.deps.notify('gone');
       return;
     }
 
+    if(this.loader) this.loader.current = this.toItem(entries[to]);
+    this.load(to);
+  }
+
+  /** Goes to a second of the current track; one that is awaited starts from it */
+  public seek(time: number) {
+    const {media} = this.state;
+    this.position = time;
+    if(media) setCurrentTime(media, time);
+    else this.setState('startsAt', time);
+  }
+
+  public toggle() {
+    const {status, media} = this.state;
     if(status === 'preparing') {
       this.cancelPreparing();
-    } else if(!media) {
-      this.load(index, {startAt: this.position});
-    } else if(media.paused) {
-      this.playMedia(media);
-    } else {
+    } else if(media && !media.paused) {
       media.pause();
+    } else {
+      this.resume();
     }
+  }
+
+  public pause() {
+    if(this.state.status === 'preparing') this.cancelPreparing();
+    else this.state.media?.pause();
+  }
+
+  public resume() {
+    const {status, index, media} = this.state;
+    if(index < 0 || status === 'preparing') return;
+    if(media) this.playMedia(media);
+    else this.load(index, {startAt: this.position});
   }
 
   /** Forgets the queue: the player was closed, or plays something else */
@@ -277,7 +414,8 @@ export class MusicPlayer {
     this.detach();
     ++this.queue;
     this.files.clear();
-    this.radio = false;
+    this.source = undefined;
+    this.extending = {};
     this.position = 0;
     this.setState({entries: [], index: -1, status: 'idle', buffering: false});
   }
@@ -293,14 +431,15 @@ export class MusicPlayer {
 
     const entry = {file: this.deps.getTrackFile(track.id), at: Date.now()};
     this.files.set(key, entry);
-    entry.file.catch(() => {
-      if(this.files.get(key) === entry) this.files.delete(key);
+    // * a file of this device is opened each time: its address lives as long as it is needed
+    entry.file.then(({url}) => !!url, () => true).then((isForgotten) => {
+      if(isForgotten && this.files.get(key) === entry) this.files.delete(key);
     });
     return entry.file;
   }
 
   /** The file, waited for while the server prepares it; nothing when `isWanted` stops being so */
-  private async waitForFile(track: Track, isWanted: () => boolean, fresh?: boolean): Promise<TrackFile | undefined> {
+  public async waitForFile(track: Track, isWanted: () => boolean, fresh?: boolean): Promise<TrackFile | undefined> {
     const until = Date.now() + PREPARING_LIMIT;
     for(;;) {
       try {
@@ -316,29 +455,43 @@ export class MusicPlayer {
     }
   }
 
-  private async load(index: number, {startAt = 0, step = 0, fresh = false}: {startAt?: number, step?: number, fresh?: boolean} = {}) {
+  private async load(index: number, {startAt, step = 0, fresh = false}: {startAt?: number, step?: number, fresh?: boolean} = {}) {
     const turn = ++this.turn;
     const isWanted = () => turn === this.turn;
-    const entry = this.state.entries[index];
+    const entry = unwrap(this.state.entries[index]);
     const {track} = entry;
+    startAt ??= entry.startAt ?? 0;
 
     // * what played is silent while the next one is prepared
     this.detach();
     this.deps.controller.pause();
     this.position = startAt;
-    this.setState({index, status: 'preparing', buffering: false});
-    this.extendRadio();
+    this.setState({index, status: 'preparing', buffering: false, startsAt: startAt});
+    this.extend(false);
+    this.extend(true);
+    if(entry.message) {
+      this.start(entry.message, startAt);
+      return;
+    }
 
-    let message: Message.message;
+    let message: Message.message, url: string;
     let paused: number;
     try {
       // * a file at hand follows at once, and the server is told of the new track alone
       paused = window.setTimeout(() => this.report('paused'), 1000);
       const file = await this.waitForFile(track, isWanted, fresh);
       if(!file) return;
-      await this.deps.prepareDocument(file.doc);
+      url = file.url;
+      if(!url) await this.deps.prepareDocument(file.doc);
       message = await this.deps.createMessage(file.doc, entry.mid);
       if(!isWanted()) return;
+      // * what the server knows of the track by now: whether it has a clip and words
+      // * another object, so that what shows the track sees what came with the file: its lyrics, its clip.
+      // * The picture stays the one that is shown, and does not load again
+      const {cover} = entry.track;
+      this.setState('entries', ({mid}) => mid === entry.mid, {
+        track: {...file.track, cover: cover && unwrap(cover) || file.track.cover}
+      });
     } catch(err) {
       if(isWanted()) this.onLoadError(index, err, step);
       return;
@@ -346,7 +499,8 @@ export class MusicPlayer {
       clearTimeout(paused);
     }
 
-    this.start(message, startAt);
+    // * moved while it was awaited (the line of the player)
+    this.start(message, this.position, url);
   }
 
   private onLoadError(index: number, err: unknown, step: number) {
@@ -366,17 +520,18 @@ export class MusicPlayer {
     this.setState('status', 'failed');
   }
 
-  private start(message: Message.message, startAt: number) {
+  private start(message: Message.message, startAt: number, url?: string) {
     const {controller} = this.deps;
     const {mid, peerId} = message;
-    this.peerId = peerId;
+    if(isMusicMid(mid)) this.peerId = peerId;
     const media = controller.addMedia({message, autoload: false, clean: true});
     this.attach(media);
 
     controller.setSearchContext({peerId: NULL_PEER_ID, inputFilter: {_: 'inputMessagesFilterEmpty'}, useSearch: false});
     controller.setTargets({peerId, mid}, undefined, undefined, this.loaderFactory);
-    controller.resolveWaitingForLoadMedia(peerId, mid);
-    if(startAt) setCurrentTime(media, startAt);
+    if(url) media.src = url;
+    else controller.resolveWaitingForLoadMedia(peerId, mid);
+    if(startAt || media.currentTime) setCurrentTime(media, startAt);
     this.playMedia(media);
   }
 
@@ -396,7 +551,8 @@ export class MusicPlayer {
     const to = followingInQueue(entries, index, this.canPlay);
     if(to < 0) return;
 
-    const {track} = unwrap(entries[to]);
+    const {track, message} = unwrap(entries[to]);
+    if(message) return;
     const turn = this.turn;
     try {
       await this.waitForFile(track, () => turn === this.turn);
@@ -409,24 +565,27 @@ export class MusicPlayer {
     }
   }
 
-  private extendRadio() {
+  /** Asks the source for more as the playing comes near an end of the queue; after the last track, autoplay */
+  private extend(after: boolean) {
     const {entries, index} = this.state;
-    if(!this.radio || this.extending || entries.length - index > RADIO_AHEAD) return;
+    const side = after ? 'after' : 'before';
+    const left = after ? entries.length - 1 - index : index;
+    const auto = !this.source && after && this.deps.isAutoplay() && !entries[index].source;
+    const source = this.source ?? (auto ? this.radioSource : undefined);
+    if(!source || this.extending[side] || left >= (auto ? 1 : AHEAD)) return;
 
-    const seed = entries[entries.length - 1].track.id;
     const {queue} = this;
-    this.extending = this.deps.getRadio(seed).then((tracks) => {
+    const promise = this.extending[side] = source(unwrap(entries[after ? entries.length - 1 : 0]), after).then((more) => {
       // * another queue meanwhile
-      if(queue !== this.queue) return;
-
-      const known = new Set(this.state.entries.map(({track}) => '' + track.id));
-      const more = tracks.filter(({id}) => !known.has('' + id));
-      if(more.length) this.append(toEntries(more));
+      if(queue !== this.queue || !more.length) return;
+      if(auto) this.append(more.map((entry) => ({...entry, auto: true})));
+      else if(after) this.append(more);
+      else this.setState((state) => ({entries: [...more, ...state.entries], index: state.index + more.length}));
     }, (err) => {
       // * the next track asks again
-      this.deps.log('the radio did not go on', err);
+      this.deps.log('the queue did not go on', err);
     }).finally(() => {
-      this.extending = undefined;
+      if(this.extending[side] === promise) this.extending[side] = undefined;
     });
   }
 
@@ -485,7 +644,7 @@ export class MusicPlayer {
     if(this.state.media !== media || !entry) return;
 
     this.deps.log('the media failed', media.error);
-    if(this.retried?.mid === entry.mid) {
+    if(this.retried?.mid === entry.mid || entry.message) {
       this.report('stopped');
       this.detach();
       this.setState('status', 'failed');
@@ -499,11 +658,13 @@ export class MusicPlayer {
     this.load(index, {startAt: position, fresh: true});
   }
 
-  private onControllerPlay(mid: number, media: HTMLMediaElement) {
+  private onControllerPlay({mid, peerId}: Message.message, media: HTMLMediaElement) {
     // * told a task late: what was paused meanwhile, for the next track, does not come back
     if(this.state.media === media || media.paused) return;
 
-    const index = isMusicMid(mid) ? this.state.entries.findIndex((entry) => entry.mid === mid) : -1;
+    const index = this.state.entries.findIndex((entry) => {
+      return entry.mid === mid && (entry.message ? entry.message.peerId === peerId : isMusicMid(mid));
+    });
     if(index < 0) {
       this.cancelPreparing();
       return;
@@ -538,6 +699,8 @@ export class MusicPlayer {
 
   private report(state: PlaybackState) {
     clearInterval(this.reportTimer);
+    // * an audio file of a chat is no track of the section: whoever played one before has stopped
+    if(state === 'playing' && this.currentEntry?.message) state = 'stopped';
     const id = state === 'playing' ? this.current?.id : this.reportedId;
     if(id === undefined || (state === this.reported && id === this.reportedId && state !== 'playing')) return;
     if(state !== 'playing' && this.reported === 'stopped') return;

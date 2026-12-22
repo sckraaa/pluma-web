@@ -1,7 +1,9 @@
 import {Show} from 'solid-js';
+import {unwrap} from 'solid-js/store';
 import type {Photo} from '@layer';
 import choosePhotoSize from '@appManagers/utils/photos/choosePhotoSize';
 import {IconTsx} from '@components/iconTsx';
+import type LazyLoadQueue from '@components/lazyLoadQueue';
 import PhotoTsx from '@components/wrappers/photoTsx';
 import classNames from '@helpers/string/classNames';
 import {useLazyLoadQueue} from '@components/plumaMusic/screen';
@@ -20,10 +22,13 @@ export default function Cover(props: {
   title?: string,
   icon?: Icon,
   circle?: boolean,
-  class?: string
+  class?: string,
+  /** The queue of a place outside the section's tabs */
+  lazyLoadQueue?: LazyLoadQueue
 }) {
-  const lazyLoadQueue = useLazyLoadQueue();
-  const photo = () => props.photo?._ === 'photo' ? props.photo : undefined;
+  const lazyLoadQueue = props.lazyLoadQueue ?? useLazyLoadQueue();
+  // * one of the queue is a proxy of its store, and what loads it takes the picture itself
+  const photo = () => props.photo?._ === 'photo' ? unwrap(props.photo) : undefined;
   return (
     <div
       class={classNames(styles.cover, props.circle && styles.coverCircle, props.class)}

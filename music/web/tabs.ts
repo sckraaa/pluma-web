@@ -1,7 +1,7 @@
-import {scaffoldSolidJSTab} from '@components/solidJsTabs/scaffoldSolidJSTab';
+import {scaffoldSolidJSTab, scaffoldSolidJSTabEventable} from '@components/solidJsTabs/scaffoldSolidJSTab';
 import type {Chart, Mix} from '@components/plumaMusic/homeModel';
 import type {Colors} from '@components/plumaMusic/palette';
-import type {Album, Artist, MusicFilter, Playlist} from '@components/plumaMusic/types';
+import type {Album, Artist, MusicFilter, Playlist, Track} from '@components/plumaMusic/types';
 
 /** An album or an artist as the place that leads to it knows it: a track names them by id alone */
 export type AlbumStub = Pick<Album, 'id' | 'title'> & Partial<Album>;
@@ -14,6 +14,7 @@ export type Collection =
   {type: 'chart', chart: Chart, colors: Colors};
 
 export type LibraryPart = Exclude<MusicFilter, 'all'> | 'history';
+
 
 /** The section: home, the library and the search, in one tab */
 export const AppPlumaMusicTab = scaffoldSolidJSTab({
@@ -38,10 +39,30 @@ export const AppPlumaMusicArtistTab = scaffoldSolidJSTab<ArtistStub>({
   getComponentModule: () => import('@components/plumaMusic/artist')
 });
 
+export type ArtistPartPayload = {artist: ArtistStub, tracks?: Track[], albums?: Album[]};
+
+/** All of the popular tracks of an artist, or of the albums */
+export const AppPlumaMusicArtistPartTab = scaffoldSolidJSTab<ArtistPartPayload>({
+  title: ({tracks}) => tracks ? 'Pluma.Music.Popular' : 'Pluma.Music.Albums',
+  getComponentModule: () => import('@components/plumaMusic/artist').then(({ArtistPart}) => ({default: ArtistPart}))
+});
+
 /** One list of the library, or the listening history */
 export const AppPlumaMusicLibraryTab = scaffoldSolidJSTab<LibraryPart>({
   title: (part) => LIBRARY_TITLES[part],
   getComponentModule: () => import('@components/plumaMusic/libraryList')
+});
+
+/** The music kept in this browser */
+export const AppPlumaMusicDownloadsTab = scaffoldSolidJSTab({
+  title: 'Pluma.Music.DownloadedMusic',
+  getComponentModule: () => import('@components/plumaMusic/downloadsView')
+});
+
+/** Who sees what the user listens to */
+export const AppPlumaMusicPrivacyTab = scaffoldSolidJSTabEventable({
+  title: 'Pluma.Music.ListeningPrivacy',
+  getComponentModule: () => import('@components/plumaMusic/listeningPrivacy')
 });
 
 export const LIBRARY_TITLES = {

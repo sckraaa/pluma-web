@@ -8,26 +8,47 @@
  * - manager.ts: the methods of the section, a manager of the worker;
  * - player.ts over playerCore.ts and queue.ts: the queue that plays in the app's own player;
  * - library.ts: what the user has saved, for the hearts;
- * - tabs.ts and the .tsx files: the screens.
- *
- * Sending a track, its bubble, what others listen to, clips and downloads are tasks of their own;
- * nothing here pretends to do them.
+ * - tabs.ts and the .tsx files: the screens; fullPlayer.tsx, clip.ts: the player opened in full;
+ * - media.ts, bubble.tsx, chatQueue.ts, chatPlay.ts: the section's media as messages of a chat;
+ * - share.tsx, timecode.tsx, preview.ts, picker.tsx: how they are sent;
+ * - listening.ts, listeningViews.tsx: what people listen to now;
+ * - downloads.ts in the worker, downloaded.ts in a tab: the music kept in this browser.
  */
 
 import type SidebarSlider from '@components/slider';
-import {AppPlumaMusicTab} from '@components/plumaMusic/tabs';
+import mediaSizes, {ScreenSize} from '@helpers/mediaSizes';
+import {APP_TABS} from '@lib/appColumns';
+import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import type {Playlist} from '@components/plumaMusic/types';
+import {AlbumStub, AppPlumaMusicArtistTab, AppPlumaMusicCollectionTab, AppPlumaMusicTab, ArtistStub} from '@components/plumaMusic/tabs';
 
 export {AppPlumaMusicTab};
 
+/** A page of the section to open it at */
+export type MusicPage =
+  {kind: 'album', item: AlbumStub} |
+  {kind: 'artist', item: ArtistStub} |
+  {kind: 'playlist', item: Playlist};
+
 export {isMusicShown} from '@components/plumaMusic/schema';
 
-/** Opens the section in the slider, or goes back to it when it is open under other tabs */
-export async function openMusicTab(slider: SidebarSlider) {
+/** Opens the section in the slider, or goes back to it when it is open under other tabs; then a page of it */
+export async function openMusicTab(slider: SidebarSlider, page?: MusicPage) {
+  // * a narrow screen shows one column at a time, and a chat may be over this one
+  if(mediaSizes.activeScreen !== ScreenSize.large) hotReloadGuard.appImManager.selectTab(APP_TABS.CHATLIST);
   const opened = slider.getTab(AppPlumaMusicTab);
-  if(opened) {
-    await slider.closeTabsUntilTab(opened);
-    return;
-  }
+  if(opened) await slider.closeTabsUntilTab(opened);
+  else await slider.createTab(AppPlumaMusicTab).open();
 
-  await slider.createTab(AppPlumaMusicTab).open();
+  switch(page?.kind) {
+    case 'album':
+      await slider.createTab(AppPlumaMusicCollectionTab).open({type: 'album', album: page.item});
+      break;
+    case 'playlist':
+      await slider.createTab(AppPlumaMusicCollectionTab).open({type: 'playlist', playlist: page.item});
+      break;
+    case 'artist':
+      await slider.createTab(AppPlumaMusicArtistTab).open(page.item);
+      break;
+  }
 }

@@ -5,16 +5,21 @@ import LazyLoadQueue from '@components/lazyLoadQueue';
 import {PreloaderTsx} from '@components/putPreloader';
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
 import Modes from '@config/modes';
+import mediaSizes, {ScreenSize} from '@helpers/mediaSizes';
 import classNames from '@helpers/string/classNames';
 import {i18n, LangPackKey} from '@lib/langPack';
+import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {getLoadErrorKey} from '@components/plumaMusic/errors';
 import {useLibraryIds} from '@components/plumaMusic/library';
 import PlayerBar from '@components/plumaMusic/playerBar';
 import {
   AlbumStub,
+  AppPlumaMusicArtistPartTab,
   AppPlumaMusicArtistTab,
   AppPlumaMusicCollectionTab,
+  AppPlumaMusicDownloadsTab,
   AppPlumaMusicLibraryTab,
+  ArtistPartPayload,
   ArtistStub,
   Collection,
   LibraryPart
@@ -24,7 +29,7 @@ import styles from '@components/plumaMusic/music.module.scss';
 /** Focusable like upstream's own buttons: only with the keyboard layer on */
 export const TAB_INDEX = Modes.a11y ? 0 : -1;
 
-const LazyLoadContext = createContext<LazyLoadQueue>();
+export const LazyLoadContext = createContext<LazyLoadQueue>();
 export const useLazyLoadQueue = () => useContext(LazyLoadContext);
 
 /** What every tab of the section has: its look, the queue of covers and the player at the bottom */
@@ -36,6 +41,16 @@ export function MusicScreen(props: ParentProps<{onScrolledBottom?: () => void}>)
 
   tab.container.classList.add(styles.tab);
   onMount(() => {
+    // * a wide window is all the section's (music.module.scss); a chat opened from it, or by a notification, takes it back
+    const {appImManager} = hotReloadGuard;
+    const onPeerChanged = ({peerId}: {peerId: PeerId}) => {
+      const history = tab.slider.getHistory();
+      if(peerId && mediaSizes.activeScreen === ScreenSize.large && history[history.length - 1] === tab) {
+        hotReloadGuard.appSidebarLeft.closeEverythingInside();
+      }
+    };
+    appImManager.addEventListener('peer_changed', onPeerChanged);
+    onCleanup(() => appImManager.removeEventListener('peer_changed', onPeerChanged));
     tab.scrollable.onScrolledBottom = () => props.onScrolledBottom?.();
   });
 
@@ -63,6 +78,12 @@ export function useMusicNavigation() {
     openArtist: (artist: ArtistStub) => {
       slider.createTab(AppPlumaMusicArtistTab).open(artist);
     },
+    openArtistPart: (part: ArtistPartPayload) => {
+      slider.createTab(AppPlumaMusicArtistPartTab).open(part);
+    },
+    openDownloads: () => {
+      slider.createTab(AppPlumaMusicDownloadsTab).open();
+    },
     openLibrary: (part: LibraryPart) => {
       slider.createTab(AppPlumaMusicLibraryTab).open(part);
     }
@@ -70,6 +91,8 @@ export function useMusicNavigation() {
 }
 
 export type MusicNavigation = ReturnType<typeof useMusicNavigation>;
+/** What the menus of a track need, inside the section and over a chat */
+export type PlayerNavigation = Pick<MusicNavigation, 'openAlbum' | 'openArtist'>;
 
 export function Loading() {
   return <div class={styles.loading}><PreloaderTsx /></div>;
