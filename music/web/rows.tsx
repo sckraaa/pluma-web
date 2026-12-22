@@ -86,8 +86,9 @@ export function TrackRow(props: {
   const isCurrent = () => player.isCurrent(props.track.id);
   const canPlay = () => player.canPlay(props.track);
   const download = () => downloadOf(props.track.id);
-  const downloadText = () => I18n.format(download()?.error === 'space' ?
-    'Pluma.Music.DownloadNoSpace' :
+  const downloadText = () => I18n.format(
+    download()?.error === 'space' ? 'Pluma.Music.DownloadNoSpace' :
+    download()?.error === 'limit' ? 'Pluma.Music.DownloadLimit' :
     DOWNLOAD_KEYS[download()?.state] ?? 'Pluma.Music.Download', true);
   let openMenu: (e: MouseEvent) => void;
 

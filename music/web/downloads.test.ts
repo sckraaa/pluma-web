@@ -67,6 +67,24 @@ test('a track being prepared is waited for; one that is lost says so and is not 
   expect(deps.onChange).toHaveBeenCalledWith([{id: '2', status: {state: 'failed', error: 'gone'}}]);
 });
 
+test('the limit stops the rest, is remembered, and what did not fit comes when asked again', async() => {
+  const {downloads, deps, files} = setup();
+  deps.getTrackFile.mockImplementation(async(id: number) => ({track: track(id), doc: {id: 'doc' + id, size: 5}}));
+  await downloads.setLimit(12);
+  await downloads.add([1, 2, 3, 4].map(track));
+  await settle(300);
+  expect(await states(downloads)).toEqual(['1 done', '2 done', '3 failed', '4 failed']);
+  expect(deps.onChange).toHaveBeenCalledWith(['3', '4'].map((id) => ({id, status: {state: 'failed', error: 'limit'}})));
+
+  const again = setup(files);
+  expect(await states(again.downloads)).toEqual(['1 done', '2 done', '3 failed', '4 failed']);
+  expect(await again.downloads.getAll()).toMatchObject({size: 10, limit: 12});
+  await again.downloads.setLimit(0);
+  await again.downloads.add([3, 4].map(track));
+  await settle(300);
+  expect(await states(again.downloads)).toEqual(['1 done', '2 done', '3 done', '4 done']);
+});
+
 test('no room for a file is told apart', async() => {
   const {downloads, deps} = setup();
   const {saveFile} = deps.storage;

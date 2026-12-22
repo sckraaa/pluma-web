@@ -25,13 +25,18 @@ const {statuses, setStatuses, version, setVersion} = createRoot(() => {
 
 let loading: Promise<void>;
 
-function apply(changes: DownloadChange[]) {
+function show(changes: DownloadChange[]) {
   changes.forEach(({id, status}) => setStatuses('' + id, status && reconcile(status)));
   if(changes.some(({status}) => status?.state !== 'loading')) setVersion((version) => version + 1);
 }
 
+function apply(changes: DownloadChange[]) {
+  show(changes);
+  if(changes.some(({status}) => status?.error === 'limit')) toastNew({langPackKey: 'Pluma.Music.DownloadLimit'});
+}
+
 function load() {
-  return loading ??= bindManagersToSession(rootScope.managers).appPlumaMusicManager.getDownloadStatuses().then(apply, (err) => {
+  return loading ??= bindManagersToSession(rootScope.managers).appPlumaMusicManager.getDownloadStatuses().then(show, (err) => {
     loading = undefined;
     log.error('the downloads did not load', err);
   });

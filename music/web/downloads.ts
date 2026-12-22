@@ -26,13 +26,17 @@ type Entry = {
   doc?: MyDocument,
   size?: number,
   date: number,
+  /** Did not fit the limit: it waits to be asked for again, after a restart too */
+  isOver?: boolean,
   /** The lists it is kept for: it goes with the last of them */
   parts: string[]
 };
 
 type Index = {
   entries: Record<string, Entry>,
-  lists: Record<string, {kind: 'album', item: Album} | {kind: 'playlist', item: Playlist}>
+  lists: Record<string, {kind: 'album', item: Album} | {kind: 'playlist', item: Playlist}>,
+  /** How much may be kept, in bytes; nothing for as much as there is room for */
+  limit?: number
 };
 
 export type DownloadsDeps = {
@@ -66,6 +70,8 @@ export class MusicDownloads {
   private queue: string[] = [];
   /** What is on its way: asked for again after a refusal, it is what is already coming */
   private fetching = new Set<string>();
+  /** How much of the limit is taken by the files being fetched */
+  private coming = new Map<string, number>();
 
   constructor(private deps: DownloadsDeps) {}
 
@@ -79,7 +85,10 @@ export class MusicDownloads {
     }).then((index?: Index) => {
       this.index = index ?? {entries: {}, lists: {}};
       // * what the last session did not finish goes on
-      Object.entries(this.index.entries).forEach(([key, {doc}]) => !doc && this.enqueue(key));
+      Object.entries(this.index.entries).forEach(([key, {doc, isOver}]) => {
+        if(isOver) this.statuses.set(key, {state: 'failed', error: 'limit'});
+        else if(!doc) this.enqueue(key);
+      });
       this.run();
       return this.index;
     });
@@ -116,6 +125,7 @@ export class MusicDownloads {
       this.fetching.add(key);
       this.fetch(key).finally(() => {
         this.fetching.delete(key);
+        this.coming.delete(key);
         if(this.isWanted(key) && this.statuses.get(key)?.state !== 'failed') {
           // * refused, and asked for again as it was given up
           this.statuses.delete(key);
@@ -146,6 +156,28 @@ export class MusicDownloads {
     }
   }
 
+  private getSize() {
+    return Object.values(this.index.entries).reduce((sum, {size}) => sum + (size ?? 0), 0);
+  }
+
+  private fits(size: number) {
+    const {limit} = this.index;
+    return !limit || [...this.coming.values()].reduce((sum, other) => sum + other, this.getSize() + size) <= limit;
+  }
+
+  /** Nothing more fits: those that wait would only say the same */
+  private async stopAtLimit(key: string) {
+    const keys = [key, ...this.queue];
+    this.queue = [];
+    const status: DownloadStatus = {state: 'failed', error: 'limit'};
+    keys.forEach((key) => {
+      this.index.entries[key].isOver = true;
+      this.statuses.set(key, status);
+    });
+    this.deps.onChange(keys.map((id) => ({id, status})));
+    await this.save();
+  }
+
   private async fetch(key: string) {
     if(!this.isWanted(key)) return;
     this.setStatus(key, {state: 'loading', progress: 0});
@@ -153,6 +185,13 @@ export class MusicDownloads {
       const file = await this.getFile(key);
       if(!file || !this.isWanted(key)) return;
 
+      const size = +file.doc.size || 0;
+      if(!this.fits(size)) {
+        await this.stopAtLimit(key);
+        return;
+      }
+
+      this.coming.set(key, size);
       const promise = this.deps.download(file.doc);
       let told = 0;
       promise.addNotifyListener?.(({done, total}: {done: number, total: number}) => {
@@ -202,13 +241,21 @@ export class MusicDownloads {
 
   /** Everything kept or on its way, the last first, and the lists it is kept for */
   public async getAll() {
-    const {entries, lists} = await this.load();
+    const {entries, lists, limit} = await this.load();
     const all = Object.values(entries).sort((a, b) => b.date - a.date);
     return {
       tracks: all.map(({track}) => track),
-      size: all.reduce((sum, {size}) => sum + (size ?? 0), 0),
+      size: this.getSize(),
+      limit: limit ?? 0,
       lists: Object.values(lists)
     };
+  }
+
+  /** What is kept already stays, over a smaller limit too; 0 for no limit */
+  public async setLimit(limit: number) {
+    const index = await this.load();
+    index.limit = limit || undefined;
+    await this.save();
   }
 
   /** Keeps tracks, for themselves or for the list they are of */
@@ -222,6 +269,7 @@ export class MusicDownloads {
       if(entry) {
         if(!entry.parts.includes(part)) entry.parts.push(part);
         if(entry.doc) continue;
+        delete entry.isOver;
       } else {
         entries[key] = {track, date: Date.now(), parts: [part]};
       }

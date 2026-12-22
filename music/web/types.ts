@@ -41,7 +41,7 @@ export type PlaybackReport = {
   state: PlaybackState
 };
 
-export type DownloadError = 'space' | 'gone' | 'failed';
+export type DownloadError = 'space' | 'limit' | 'gone' | 'failed';
 export type DownloadStatus = {state: 'waiting' | 'loading' | 'done' | 'failed', progress?: number, error?: DownloadError};
 /** The new status of a track; nothing once it is not kept */
 export type DownloadChange = {id: MusicId, status?: DownloadStatus};

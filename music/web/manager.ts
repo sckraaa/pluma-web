@@ -393,6 +393,10 @@ export default class AppPlumaMusicManager extends AppManager {
     return this.kept.getAll();
   }
 
+  public setDownloadsLimit(limit: number) {
+    return this.kept.setLimit(limit);
+  }
+
   public getDownload(id: MusicId) {
     return this.kept.get(id);
   }
