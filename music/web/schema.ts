@@ -8,12 +8,11 @@ import type {JSONObjectValue} from '@layer';
 
 /**
  * The version of the capability "music" the build declares to the server. The server sends the
- * section's constructors only to a session that declares it, so it stays 0, which declares nothing,
- * until the app shows a track, an album and a playlist in a message; task 156 of the server
- * repository makes it 1. A state kept by a build of another version has its chats loaded anew
+ * section's constructors only to a session that declares it; 0 declares nothing and hides the section.
+ * The section itself also needs `pluma_music` of the server's app config. A state kept by a build of another version has its chats loaded anew
  * (loadState.ts), as their last messages may be ones the server hid from it.
  */
-export const MUSIC_CAPABILITY: number = 0;
+export const MUSIC_CAPABILITY: number = 1;
 
 /** The capability in the params of initConnection (networker.ts); nothing without one */
 export function getMusicInitParams(capability = MUSIC_CAPABILITY): JSONObjectValue[] {

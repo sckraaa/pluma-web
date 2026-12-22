@@ -1230,8 +1230,8 @@ class UpstreamTest(unittest.TestCase):
         self.assertIn("            params: {_: 'jsonObject', value: [{_: 'jsonObjectValue', key: 'pluma_cdn', "
                       "value: {_: 'jsonNumber', value: 1}}, ...getMusicInitParams()]},\n", networker)
         self.assertIn("import {getMusicInitParams} from '@components/plumaMusic/schema'; // pluma\n", networker)
-        # The catalog declares nothing yet, and a state of an older build is told from this one's by 0.
-        self.assertEqual(patch.music_capability(tree.read(patch.MUSIC_SCHEMA_TS)), 0)
+        # The build declares the section, and a state of an older build is told from this one's by 0.
+        self.assertEqual(patch.music_capability(tree.read(patch.MUSIC_SCHEMA_TS)), 1)
         self.assertIn("  plumaMusicSchema: 0, // pluma", tree.read(patch.STATE_TS))
         state = tree.read(patch.LOAD_STATE)
         step = state[state.index("  VERSION: (writer: ReturnType<typeof StateWriter>) => {\n"):]
@@ -2930,18 +2930,18 @@ class MusicSchemaTest(unittest.TestCase):
             patch._ts_type("int128")
 
     def test_capability_is_gated(self):
-        # Until the app shows the section's media (task 156 raises it) the build declares nothing.
+        # The build declares the section; 0 is a build that declares nothing.
         source = (ROOT / "music/web/schema.ts").read_text(encoding="utf-8")
-        self.assertEqual(patch.music_capability(source), 0)
-        raised = source.replace("MUSIC_CAPABILITY: number = 0;", "MUSIC_CAPABILITY: number = 1;")
-        self.assertEqual(patch.music_capability(raised), 1)
+        self.assertEqual(patch.music_capability(source), 1)
+        none = source.replace("MUSIC_CAPABILITY: number = 1;", "MUSIC_CAPABILITY: number = 0;")
+        self.assertEqual(patch.music_capability(none), 0)
         with self.assertRaisesRegex(patch.PatchError, "MUSIC_CAPABILITY 2, music/pluma_own.tl has"):
-            patch.music_capability(source.replace("MUSIC_CAPABILITY: number = 0;", "MUSIC_CAPABILITY: number = 2;"))
+            patch.music_capability(source.replace("MUSIC_CAPABILITY: number = 1;", "MUSIC_CAPABILITY: number = 2;"))
         with self.assertRaisesRegex(patch.PatchError, "0 definitions"):
             patch.music_capability("")
         if not os.environ.get("CI") and not node_strips_types():
             self.skipTest("no Node.js that strips types (22.6 or later)")
-        for text, params in ((source, []), (raised, [{"_": "jsonObjectValue", "key": "pluma_music",
+        for text, params in ((none, []), (source, [{"_": "jsonObjectValue", "key": "pluma_music",
                                                       "value": {"_": "jsonNumber", "value": 1}}])):
             with self.subTest(params=params), tempfile.TemporaryDirectory() as d:
                 ts = pathlib.Path(d) / "schema.ts"
