@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of ci/music.py, the same in pluma-ios, pluma-macos and pluma-web."""
+"""Tests of ci/music.py, the same in the repositories of the five clients."""
 import json
 import os
 import pathlib
@@ -32,9 +32,18 @@ class RepositoryTest(unittest.TestCase):
         self.assertEqual(music.engine_name_hits(), [])
 
     def test_table(self):
-        # The table of this repository holds for every client.
-        for client in music.KEY_FORMS:
-            music.strings(client, ("en",))
+        # The table of this repository holds for every client, with the section's title in it.
+        for client, title in {"android": "PlumaMusic", "ios": "Pluma.Music.Title", "macos": "Pluma.Music.Title",
+                              "tdesktop": "lng_pluma_music_title", "webk": "Pluma.Music.Title"}.items():
+            self.assertEqual(dict(music.strings(client, ("en",)))[title], {"en": "Music"})
+
+    @unittest.skipUnless(os.environ.get("PLUMA_CLIENT_REPOS"),
+                         "PLUMA_CLIENT_REPOS names no checkouts of the clients (paths with : between)")
+    def test_one_table_for_the_clients(self):
+        for repo in os.environ["PLUMA_CLIENT_REPOS"].split(":"):
+            for rel in ("music/strings.json", "ci/music.py", "ci/music_test.py"):
+                with self.subTest(repo=repo, file=rel):
+                    self.assertEqual((pathlib.Path(repo) / rel).read_bytes(), (music.ROOT / rel).read_bytes())
 
     def test_no_address_allowed_yet(self):
         self.assertEqual(music.ALLOWED_HOSTS, frozenset())
@@ -217,6 +226,7 @@ class StringsTest(unittest.TestCase):
             ([entry(en="%d tracks")], "parameter"),
             ([entry(en="{count} tracks")], "parameter"),
             ([entry(en="Music in Telegram")], "names Telegram"),
+            ([entry(en="Music", ru="Музыка в Телеграме")], "names Telegram"),
             ([entry(en=f"{music.ENGINE_NAME} music")], "names the engine"),
             ([entry(en="Open music.youtube.com")], "not an address"),
             ([{"keys": KEYS, "text": {"en": "Music"}, "id": 1}], "not {"),

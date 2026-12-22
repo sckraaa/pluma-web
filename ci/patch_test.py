@@ -2759,7 +2759,8 @@ class MusicTest(unittest.TestCase):
             tree = self.tree(pathlib.Path(d))
             self.run_patch(tree)
             self.assertEqual(tree.read(f"{patch.MUSIC_DIR}/index.ts"), (ROOT / "music/web/index.ts").read_text())
-            self.assertEqual(tree.read(patch.MUSIC_LANG), self.LANG)
+            self.assertIn("  // pluma: the Music section (ADR 0077 of the server)\n  'Pluma.Music.Title': 'Music',\n",
+                          tree.read(patch.MUSIC_LANG))
             # A second run finds the directory there.
             with self.assertRaisesRegex(patch.PatchError, "already there"):
                 patch.music(tree)

@@ -12,9 +12,12 @@ Two rules hold for everything here:
   catalog or the texts, except the addresses of ALLOWED_HOSTS;
 - the name of the engine behind the section appears nowhere in the repository.
 
-The same file is in pluma-ios, pluma-macos and pluma-web; each patch.py says
-where its catalog goes and which reader takes which file. Standard library
-only.
+The same file, with the same table, is in pluma-android, pluma-desktop,
+pluma-ios, pluma-macos and pluma-web: a new string goes into all five
+(ci/music_test.py compares them with the checkouts PLUMA_CLIENT_REPOS names).
+In the last three each patch.py says where its catalog goes and which reader
+takes which file; Android and Desktop take the strings alone from here, and
+their patch.py reads their Java and C++. Standard library only.
 """
 
 import ipaddress
@@ -425,7 +428,8 @@ def strings(client, bundled, catalog=None):
 
     The table is checked whole, for all five clients, so that each repository
     keeps it complete: every string has a key of each client in its form, no
-    key is there twice, and the client's bundled languages have a text. A text
+    key is there twice, and the client's bundled languages have a text. A
+    string only some of the clients show has its keys all the same. A text
     is one line with no parameter (the table has no form for them yet, and no
     client's conversion), no name of Telegram, no address and no engine
     name."""
@@ -467,7 +471,7 @@ def check_text(where, value):
         raise CatalogError(f"{where}: not one line without surrounding spaces")
     if re.search(r"[%{}]", value):
         raise CatalogError(f"{where}: a parameter; the table has no form for them yet")
-    if re.search(r"(?<![0-9A-Za-z_])Telegram(?![0-9A-Za-z_])", value):
+    if re.search(r"(?i)telegram|телеграм", value):
         raise CatalogError(f"{where}: names Telegram")
     if ENGINE_NAME_WORD.search(value):
         raise CatalogError(f"{where}: names the engine")
