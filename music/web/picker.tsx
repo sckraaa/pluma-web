@@ -106,19 +106,22 @@ function Picker(props: {chat: Chat}) {
       if(confirmedPaymentResult === PAYMENT_REJECTED) return;
 
       const text = caption && getRichValueWithCaret(caption.input, true, false) as {value: string, entities: MessageEntity[]};
-      const sendingParams = {...chat.getMessageSendingParams(), confirmedPaymentResult};
+      const medias = items.map((item) => makeMusicMedia(item, item.kind === 'track' ? times()['' + item.item.id] : undefined));
       context.hide();
-      items.forEach((item, index) => {
-        const musicMedia = makeMusicMedia(item, item.kind === 'track' ? times()['' + item.item.id] : undefined);
-        appMessagesManager.sendOther({
-          ...sendingParams,
-          inputMedia: getMusicInput(musicMedia),
-          musicMedia,
-          // * the caption stands under the last of them, as under an album of files
-          caption: index === items.length - 1 && text?.value.trim() ? {message: text.value, entities: text.entities} : undefined
+      // * among the scheduled messages the time is asked for first
+      chat.input.getReadyToSend(() => {
+        const sendingParams = {...chat.getMessageSendingParams(), confirmedPaymentResult};
+        medias.forEach((musicMedia, index) => {
+          appMessagesManager.sendOther({
+            ...sendingParams,
+            inputMedia: getMusicInput(musicMedia),
+            musicMedia,
+            // * the caption stands under the last of them, as under an album of files
+            caption: index === medias.length - 1 && text?.value.trim() ? {message: text.value, entities: text.entities} : undefined
+          });
         });
+        chat.input.onMessageSent(false, true);
       });
-      chat.input.onMessageSent(false, true);
     } finally {
       sending = false;
     }

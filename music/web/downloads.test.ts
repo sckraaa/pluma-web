@@ -115,3 +115,35 @@ test('what the last session did not finish goes on', async() => {
   await settle();
   expect(await states(downloads)).toEqual(['1 done']);
 });
+
+test('one taken back and asked for again while it comes is kept', async() => {
+  const {downloads, deps, files} = setup();
+  let come: (blob: Blob) => void;
+  deps.download.mockImplementation(() => new Promise<Blob>((resolve) => come = resolve));
+  await downloads.add([track(1)]);
+  await settle();
+  await downloads.remove([1]);
+  await downloads.add([track(1)]);
+  expect(await states(downloads)).toEqual(['1 loading']);
+  await settle();
+  expect(deps.download).toHaveBeenCalledTimes(1);
+  come(new Blob(['music']));
+  await settle();
+  expect(await states(downloads)).toEqual(['1 done']);
+  expect(files.has('1_1')).toBe(true);
+});
+
+test('an index that did not open is not taken for an empty one', async() => {
+  const first = setup();
+  await first.downloads.add([track(1)]);
+  await settle();
+  const {downloads, deps, files} = setup(first.files);
+  deps.storage.getFile.mockImplementationOnce(async() => {
+    throw {type: 'STORAGE_OFFLINE'};
+  });
+  await expect(downloads.add([track(2)])).rejects.toMatchObject({type: 'STORAGE_OFFLINE'});
+  expect(await files.get('1_index').text()).toContain('Track 1');
+  await downloads.add([track(2)]);
+  await settle();
+  expect(await states(downloads)).toEqual(['1 done', '2 done']);
+});

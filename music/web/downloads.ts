@@ -64,13 +64,18 @@ export class MusicDownloads {
   /** What is waiting, fetched now or has failed; what is here is in the index */
   private statuses = new Map<string, DownloadStatus>();
   private queue: string[] = [];
-  private active = 0;
+  /** What is on its way: asked for again after a refusal, it is what is already coming */
+  private fetching = new Set<string>();
 
   constructor(private deps: DownloadsDeps) {}
 
   private load() {
     return this.loading ??= this.deps.storage.getFile(getIndexName(this.deps.userId()), 'json').catch((err: ApiError) => {
-      if(err?.type !== 'NO_ENTRY_FOUND') this.deps.log('the index of the downloads did not open', err);
+      if(err?.type === 'NO_ENTRY_FOUND') return;
+      // * not an empty one: written over it, everything kept would be lost; the next call reads it again
+      this.deps.log('the index of the downloads did not open', err);
+      this.loading = undefined;
+      throw err;
     }).then((index?: Index) => {
       this.index = index ?? {entries: {}, lists: {}};
       // * what the last session did not finish goes on
@@ -96,16 +101,27 @@ export class MusicDownloads {
 
   private enqueue(key: string) {
     if(this.queue.includes(key) || this.statuses.get(key)?.state === 'loading') return;
+    if(this.fetching.has(key)) {
+      this.setStatus(key, {state: 'loading', progress: 0});
+      return;
+    }
+
     this.queue.push(key);
     this.setStatus(key, {state: 'waiting'});
   }
 
   private run() {
-    while(this.active < AT_ONCE && this.queue.length) {
+    while(this.fetching.size < AT_ONCE && this.queue.length) {
       const key = this.queue.shift();
-      ++this.active;
+      this.fetching.add(key);
       this.fetch(key).finally(() => {
-        --this.active;
+        this.fetching.delete(key);
+        if(this.isWanted(key) && this.statuses.get(key)?.state !== 'failed') {
+          // * refused, and asked for again as it was given up
+          this.statuses.delete(key);
+          this.enqueue(key);
+        }
+
         this.run();
       });
     }
@@ -229,8 +245,10 @@ export class MusicDownloads {
     }
 
     await this.save();
-    await Promise.all(keys.map((key) => this.deleteFile(key)));
-    keys.forEach((key) => this.setStatus(key));
+    // * one asked for again meanwhile stays
+    const gone = () => keys.filter((key) => !entries[key]);
+    await Promise.all(gone().map((key) => this.deleteFile(key)));
+    gone().forEach((key) => this.setStatus(key));
   }
 
   /** Stops keeping a list: its tracks go, except those kept for something else too */

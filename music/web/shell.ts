@@ -132,9 +132,14 @@ export function restoreScroll(tab: MusicTab, content: HTMLElement): () => void {
   return stop;
 }
 
+/** One that is leaving already stays in the stack until it is gone: closed twice, it takes the way back of what is over it */
+function closePages(pages: ReturnType<typeof stack>) {
+  [...pages].reverse().forEach(({tab}) => tab.slider.getHistory().includes(tab) && tab.close());
+}
+
 /** Closes the pages of the section and leaves what else is open in the left column */
 export function closeMusic() {
-  [...untrack(stack)].reverse().forEach(({tab}) => tab.close());
+  closePages(untrack(stack));
 }
 
 /** A chat is opened: on a wide window it takes its place back, and the music goes on */
@@ -144,7 +149,7 @@ export function leaveForChat() {
 
 /** Closes what lies between the first page and the one in front: a section was chosen on the left */
 export function closePagesBetween() {
-  untrack(stack).slice(1, -1).reverse().forEach(({tab}) => tab.close());
+  closePages(untrack(stack).slice(1, -1));
 }
 
 /** What of the app's own (settings) is open over the section goes first; false when it asks to stay */

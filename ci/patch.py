@@ -8343,6 +8343,25 @@ def music_section(tree):
 # - the music kept in this browser (music/web/downloads.ts) has a storage of its own,
 #   which the cleaner of the cache leaves alone and logging out clears.
 MUSIC_CHAT_EDITS = (
+    # the server keeps the media as its caption is edited
+    ("src/lib/appManagers/appMessagesManager.ts",
+     "      'messageMediaWebPage',\n      'messageMediaToDo'\n    ];\n",
+     "      'messageMediaWebPage',\n      'messageMediaToDo',\n"
+     "      'messageMediaPlumaTrack', // pluma: the caption of the Music section's\n"
+     "      'messageMediaPlumaAlbum',\n"
+     "      'messageMediaPlumaPlaylist'\n    ];\n"),
+    ("src/lib/appManagers/appMessagesManager.ts",
+     "      message.entities = options.caption.entities;\n",
+     "      message.entities = options.caption.entities;\n"
+     "      // pluma: typed by hand, as under a file\n"
+     "      if(options.musicMedia) [message.message, message.entities] = parseMarkdown(message.message, message.entities || []);\n"),
+    ("src/lib/appManagers/appMessagesManager.ts",
+     "      // a widget forwarded is a copy (widget-sandbox",
+     "      // pluma: a track forwarded with another timecode\n"
+     "      if(message.media?._ === 'messageMediaPlumaTrack' && options.videoTimestamp !== undefined) {\n"
+     "        message.media.start_ts = options.videoTimestamp || undefined;\n"
+     "      }\n\n"
+     "      // a widget forwarded is a copy (widget-sandbox"),
     ("src/lib/appManagers/appMessagesManager.ts",
      "      case 'messageMediaUnsupported': {\n        unsupported = true;\n",
      "      // pluma: the Music section's\n"
@@ -8443,7 +8462,9 @@ MUSIC_CHAT_EDITS = (
     ("src/components/appMediaPlaybackController.ts",
      "    /* if(isSafari) {\n      media.autoplay = true;\n    } */\n\n    media.play();\n",
      "    // pluma: the queue of a chat has come to a track of the Music section: its player goes on from there\n"
-     "    const message = !media && apiManagerProxy.getMessageByPeer(peerId, mid);\n"
+     "    const message = !media && (isScheduled ?\n"
+     "      apiManagerProxy.getMessageFromStorage(`${peerId}_scheduled`, mid) :\n"
+     "      apiManagerProxy.getMessageByPeer(peerId, mid));\n"
      "    if(message?._ === 'message' && message.media?._ === 'messageMediaPlumaTrack') {\n"
      "      const {threadId} = this.searchContext;\n"
      "      import('@components/plumaMusic/chatPlay').then(({playMessage}) => playMessage(message, threadId));\n"
@@ -8544,7 +8565,7 @@ MUSIC_CHAT_EDITS = (
     ("src/lib/appManagers/appMessagesManager.ts",
      "          message: message.message,\n          entities: undefined,\n          clear_draft: options.clearDraft,\n",
      "          message: message.message,\n"
-     "          entities: options.musicMedia ? message.entities : undefined, // pluma\n"
+     "          entities: options.musicMedia && message.entities ? this.getInputEntities(message.entities) : undefined, // pluma\n"
      "          clear_draft: options.clearDraft,\n"),
     # Under the paperclip the section's music stands second, after the photos and videos, in place of
     # upstream's own "Music", whose search is an inline bot Pluma has none of.

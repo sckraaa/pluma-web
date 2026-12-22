@@ -88,15 +88,15 @@ function TrackMessage(props: {
     const {mid, peerId} = message();
     if(tempId === mid && sent.peerId === peerId) setMessage(sent as Message.message);
   });
-  const media = props.message.media as TrackMedia;
-  const {track} = media;
+  const media = () => message().media as TrackMedia;
+  const {track} = props.message.media as TrackMedia;
   const isCurrent = () => player.isMessageCurrent(message().peerId, message().mid);
   const isGone = () => !player.canPlay(track);
   const isBubble = !!props.footRef;
-  const hasLine = () => isCurrent() || (isBubble && media.start_ts !== undefined);
+  const hasLine = () => isCurrent() || (isBubble && media().start_ts !== undefined);
   const [line, setLine] = createSignal<HTMLDivElement>();
   const time = createPlayerTime(line, isCurrent);
-  const place = () => isCurrent() ? time() : media.start_ts ?? 0;
+  const place = () => isCurrent() ? time() : media().start_ts ?? 0;
   const onClick = (e: MouseEvent) => {
     cancelEvent(e);
     if(isCurrent()) player.toggle();
@@ -116,7 +116,7 @@ function TrackMessage(props: {
         aria-label={I18n.format(isCurrent() && player.state.status === 'playing' ? 'Pause' : 'Play', true)}
         ref={attachClickEventRef(onClick)}
       >
-        <PlayButton isCurrent={isCurrent()} media={media} lazyLoadQueue={props.lazyLoadQueue} />
+        <PlayButton isCurrent={isCurrent()} media={media()} lazyLoadQueue={props.lazyLoadQueue} />
         <div class={styles.names}>
           <div class={styles.title}>
             <span class={styles.titleText} dir="auto">{wrapEmojiText(track.title)}</span>
@@ -130,7 +130,7 @@ function TrackMessage(props: {
         </div>
       </A11yButton>
       <Show when={hasLine()}>
-        <TrackLine media={media} place={place()} ref={setLine} />
+        <TrackLine media={media()} place={place()} ref={setLine} />
       </Show>
       <div class={styles.foot}>
         <span class={styles.time}>{hasLine() && toHHMMSS(place())}</span>

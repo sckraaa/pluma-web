@@ -97,7 +97,8 @@ export function toggleDownload(track: Track) {
 }
 
 const storage = new CacheStorageController('plumaMusic');
-const urls: string[] = [];
+/** By the track, the last opened at the end: the next one is asked for on every start of the one that plays */
+const urls = new Map<string, string>();
 
 /** The file of a track kept here, to play it without the network; nothing for one that is not, or whose file is gone */
 export async function openDownloaded(id: MusicId): Promise<TrackFile | undefined> {
@@ -108,9 +109,13 @@ export async function openDownloaded(id: MusicId): Promise<TrackFile | undefined
   if(!kept) return;
   try {
     const blob: Blob = await storage.getFile(kept.fileName);
-    const url = URL.createObjectURL(new Blob([blob], {type: kept.doc.mime_type}));
-    urls.push(url);
-    urls.splice(0, Math.max(0, urls.length - KEPT_URLS)).forEach((url) => URL.revokeObjectURL(url));
+    const url = urls.get(kept.fileName) ?? URL.createObjectURL(new Blob([blob], {type: kept.doc.mime_type}));
+    urls.delete(kept.fileName);
+    urls.set(kept.fileName, url);
+    [...urls].slice(0, -KEPT_URLS).forEach(([name, url]) => {
+      urls.delete(name);
+      URL.revokeObjectURL(url);
+    });
     return {track: kept.track, doc: kept.doc, url};
   } catch(err) {
     log.error('a downloaded file did not open', err);

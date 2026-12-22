@@ -64,9 +64,9 @@ export async function getForwardedMusic(
   const {start_ts} = media;
   const timecode = createTimecode(media.track, start_ts, start_ts ?? 0);
   return {
-    // * a forward keeps the timecode of its source when it names none: without it the track goes anew
-    getMedia: () => start_ts !== undefined && timecode.value() === undefined ? makeMusicMedia(getMusicItem(media)) : undefined,
-    getTimecode: timecode.value,
+    getMedia: () => undefined,
+    // * a forward keeps the timecode of its source when it names none: zero is to go without it
+    getTimecode: () => timecode.value() ?? (start_ts ? 0 : undefined),
     panel: timecode.panel,
     onClose: timecode.dispose
   };
