@@ -31,6 +31,9 @@ echo "build: node $(node --version), pnpm $(pnpm --version)"
 	pnpm install --frozen-lockfile
 	# As upstream's own build: the patched sources must typecheck.
 	pnpm run typecheck
+	# The Music section's own tests (music/web/*.test.ts), in its place among
+	# upstream's modules.
+	pnpm exec vitest run src/components/plumaMusic
 	pnpm exec vite build
 )
 

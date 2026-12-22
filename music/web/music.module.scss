@@ -1,0 +1,990 @@
+// The look of the Music section (ADR 0077 of the server repository, the prototype of the iPhone): plain
+// lists and rows of covers on the surface of the sidebar, Pluma's accent, coloured cards. Its colours are
+// the theme's own, so light and dark come with them; the covers' gradients come from palette.ts.
+
+$margin: 1rem;
+$card: 8.5rem;
+$card-radius: .625rem;
+$bar-height: 3.5rem;
+
+.tab {
+  background-color: var(--surface-color);
+}
+
+.screen {
+  padding-bottom: calc(#{$bar-height} + 1.5rem);
+}
+
+// --- The header ---
+
+.switcher {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-inline-start: .5rem;
+}
+
+.switch {
+  display: inline-flex;
+  max-width: 100%;
+  padding: .1875rem;
+  border-radius: 1.25rem;
+  background-color: var(--background-color);
+}
+
+.switchItem {
+  height: 1.875rem;
+  padding: 0 .875rem;
+  border-radius: 1rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-15);
+  font-weight: var(--font-weight-bold);
+  color: var(--primary-text-color);
+}
+
+.switchItemOn {
+  color: var(--primary-color);
+  background-color: var(--surface-color);
+}
+
+.profile {
+  flex: 0 0 auto;
+  margin-inline: .25rem .5rem;
+  border-radius: 50%;
+}
+
+// --- Covers ---
+
+.cover {
+  position: relative;
+  flex: 0 0 auto;
+  width: 100%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: $card-radius;
+  background:
+    radial-gradient(circle at 80% 20%, var(--cover-light), transparent 55%),
+    linear-gradient(135deg, var(--cover-from), var(--cover-to));
+  color: #fff;
+
+  // the hairline that keeps a light picture from melting into the screen
+  &:after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 .5px rgba(128, 128, 128, .35);
+    pointer-events: none;
+  }
+}
+
+.coverCircle {
+  border-radius: 50%;
+}
+
+.coverPhoto {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+
+  :global(.media-photo) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    border-radius: 0;
+    object-fit: cover;
+  }
+}
+
+.coverIcon {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.5rem;
+}
+
+.coverTitle {
+  position: absolute;
+  inset: auto 0 0;
+  max-height: 100%;
+  padding: .75rem;
+  overflow: hidden;
+  font-size: 1.125rem;
+  line-height: 1.2;
+  font-weight: var(--font-weight-bold);
+  text-align: start;
+  overflow-wrap: anywhere;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, .3);
+}
+
+// over a cover: the track plays or waits
+.mark {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: inherit;
+  color: #fff;
+  background-color: rgba(0, 0, 0, .5);
+}
+
+.markIcon {
+  font-size: 1.25rem;
+}
+
+.markPlaying {
+  animation: pulse 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes pulse {
+  from { transform: scaleY(.6); }
+  to { transform: scaleY(1); }
+}
+
+:global(body.animation-level-0) .markPlaying {
+  animation: none;
+}
+
+.markPreloader {
+  --color: #fff;
+
+  position: static !important;
+  width: 1.5rem !important;
+  height: 1.5rem !important;
+  margin: 0 !important;
+  transform: none !important;
+}
+
+// --- Rows ---
+
+.row {
+  min-height: 3.75rem;
+  margin: 0 .5rem;
+  // upstream's own indent of a row with a picture comes on top of it
+  padding-block: .375rem !important;
+  padding-inline: .75rem .25rem !important;
+
+  // which it has only with something at its other end
+  &:not(:global(.row-grid)) {
+    padding-inline-start: 4.25rem !important;
+  }
+}
+
+.rowMedia {
+  position: absolute;
+  inset-inline-start: .5rem !important;
+  top: 50%;
+  width: 3rem !important;
+  height: 3rem !important;
+  margin: -1.5rem 0 0 !important;
+  border-radius: .375rem !important;
+  overflow: hidden;
+
+  .cover {
+    border-radius: .375rem;
+
+    &.coverCircle {
+      border-radius: 50%;
+    }
+  }
+}
+
+.rowPlace {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--secondary-text-color);
+  font-variant-numeric: tabular-nums;
+
+  .mark {
+    color: var(--primary-color);
+    background: none;
+  }
+
+  .markPreloader {
+    --color: var(--primary-color);
+  }
+}
+
+.rowTitle {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.rowTitleText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rowCurrent .rowTitleText {
+  color: var(--primary-color);
+}
+
+.rowGone {
+  opacity: .5;
+}
+
+.place {
+  flex: 0 0 auto;
+  min-width: 1.25rem;
+  margin-inline-end: .25rem;
+  font-weight: var(--font-weight-bold);
+  font-variant-numeric: tabular-nums;
+}
+
+.explicit {
+  flex: 0 0 auto;
+  width: .8125rem;
+  height: .8125rem;
+  margin-inline-start: .375rem;
+  border-radius: .1875rem;
+  font-size: .5625rem;
+  line-height: .8125rem;
+  font-weight: var(--font-weight-bold);
+  text-align: center;
+  color: var(--surface-color);
+  background-color: var(--secondary-text-color);
+}
+
+.rowRight {
+  display: flex;
+  align-items: center;
+  margin-inline-start: .5rem !important;
+}
+
+.chevron {
+  padding-inline: .5rem;
+  font-size: 1.25rem;
+  color: var(--secondary-text-color);
+}
+
+.heart {
+  color: var(--secondary-text-color);
+}
+
+.heartOn {
+  color: var(--primary-color);
+}
+
+.more {
+  color: var(--secondary-text-color);
+}
+
+// a row keeps its text the whole width until the pointer comes; a finger has the menu alone
+.trackRow .heart:not(.heartOn) {
+  display: none;
+}
+
+@media (hover: hover) {
+  .trackRow .more {
+    opacity: 0;
+  }
+
+  .trackRow:hover .more,
+  .trackRow:focus-within .more {
+    opacity: 1;
+  }
+
+  .trackRow:hover .heart,
+  .trackRow:focus-within .heart {
+    display: flex;
+  }
+}
+
+.handle {
+  cursor: grab;
+  touch-action: none;
+  color: var(--secondary-text-color);
+}
+
+.addCover {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  font-size: 1.5rem;
+  color: var(--primary-color);
+  background-color: var(--background-color);
+}
+
+.addTitle {
+  color: var(--primary-color);
+}
+
+.queryRow {
+  margin: 0 .5rem;
+}
+
+.part {
+  margin: 0 .5rem;
+}
+
+.partIcon,
+.partIcon > * {
+  color: var(--primary-color) !important;
+}
+
+.partTitle {
+  font-size: 1.125rem !important;
+}
+
+// --- Shelves and cards ---
+
+.shelf {
+  margin-top: .5rem;
+}
+
+.shelfHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 2.5rem;
+  margin-top: .75rem;
+  padding-inline: $margin .5rem;
+}
+
+.shelfTitle {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 1.25rem;
+  line-height: 1.75rem;
+  font-weight: var(--font-weight-bold);
+  color: var(--primary-text-color);
+}
+
+.shelfOpen {
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+  font: inherit;
+  color: inherit;
+}
+
+.shelfChevron {
+  margin-inline-start: .125rem;
+  font-size: 1.25rem;
+  color: var(--secondary-text-color);
+}
+
+.shelfArrows {
+  display: none;
+  flex: 0 0 auto;
+}
+
+@media (hover: hover) {
+  .shelf:hover .shelfArrows {
+    display: flex;
+  }
+}
+
+.shelfArrows > button {
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  color: var(--secondary-text-color);
+}
+
+.shelfBack > * {
+  transform: scaleX(-1);
+}
+
+.shelfList {
+  display: flex;
+  gap: .75rem;
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: $margin;
+  padding: .25rem $margin .5rem;
+
+  > * {
+    flex: 0 0 auto;
+    scroll-snap-align: start;
+  }
+}
+
+.card {
+  display: block;
+  width: $card;
+  text-align: start;
+  color: var(--primary-text-color);
+}
+
+.cardCircle {
+  width: 7rem;
+  text-align: center;
+}
+
+.cardWide {
+  width: 100%;
+  min-width: 0;
+}
+
+.cardCover {
+  position: relative;
+  border-radius: $card-radius;
+}
+
+@media (hover: hover) {
+  .card:hover .cardCover,
+  .tile:hover {
+    filter: brightness(.94);
+  }
+}
+
+.cardTitle,
+.cardSubtitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-15);
+  line-height: 1.25rem;
+}
+
+.cardTitle {
+  margin-top: .375rem;
+}
+
+.cardSubtitle {
+  color: var(--secondary-text-color);
+}
+
+.column {
+  width: calc(100% - 2.5rem);
+
+  .row {
+    margin: 0;
+    padding-inline-start: .25rem !important;
+  }
+
+  .rowMedia {
+    inset-inline-start: 0 !important;
+  }
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
+  gap: 1rem;
+  padding: .25rem $margin;
+}
+
+.credit {
+  padding: 2rem $margin 0;
+  font-size: var(--font-size-12);
+  line-height: 1.4;
+  color: var(--secondary-text-color);
+  overflow-wrap: anywhere;
+}
+
+// "Top picks for you": dark text on the card's own bright colour, in both themes
+.pick {
+  position: relative;
+  width: 18.5rem;
+  max-width: calc(100% - 1.5rem);
+  height: 11.5rem;
+  overflow: hidden;
+  border-radius: 1.5rem;
+  color: rgba(0, 0, 0, .86);
+  background:
+    radial-gradient(circle at 85% 20%, var(--cover-light), transparent 50%),
+    linear-gradient(135deg, var(--cover-from), var(--cover-to));
+
+  // the rings of the covers
+  &:before {
+    content: '';
+    position: absolute;
+    inset-inline-end: -2.5rem;
+    bottom: -4rem;
+    width: 11rem;
+    height: 11rem;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, .24);
+    box-shadow: 0 0 0 1.75rem rgba(255, 255, 255, .05), 0 0 0 calc(1.75rem + 2px) rgba(255, 255, 255, .16);
+  }
+}
+
+.pickOpen {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+}
+
+.pickCover {
+  position: absolute;
+  inset-inline-end: 1.25rem;
+  top: 1.75rem;
+  width: 7rem;
+  border-radius: .875rem;
+  transform: rotate(6deg);
+  box-shadow: 0 .5rem 1.25rem rgba(0, 0, 0, .35);
+}
+
+.pickFan {
+  position: absolute;
+  inset-inline-end: 1.5rem;
+  top: 2.5rem;
+  width: 7.5rem;
+  height: 6rem;
+}
+
+.pickFanCover {
+  position: absolute;
+  top: .25rem;
+  inset-inline-start: 0;
+  width: 5.25rem;
+  border-radius: .75rem;
+  transform: rotate(-9deg);
+  transform-origin: bottom;
+  box-shadow: 0 .375rem .875rem rgba(0, 0, 0, .35);
+
+  &:nth-child(2) {
+    top: -.25rem;
+    inset-inline-start: 1.25rem;
+    z-index: 1;
+    transform: rotate(3deg);
+  }
+
+  &:nth-child(3) {
+    inset-inline-start: 2.5rem;
+    transform: rotate(15deg);
+  }
+}
+
+.pickIcon {
+  position: absolute;
+  inset-inline-end: .5rem;
+  font-size: 5rem;
+  color: #fff;
+}
+
+.pickText {
+  position: relative;
+  max-width: 9.75rem;
+  padding: 1.125rem 0 0 1.25rem;
+  text-align: start;
+}
+
+:global(html[dir=rtl]) .pickText {
+  padding: 1.125rem 1.25rem 0 0;
+}
+
+.pickCaption {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: .6875rem;
+  line-height: .875rem;
+  font-weight: var(--font-weight-bold);
+  letter-spacing: .025rem;
+  text-transform: uppercase;
+  color: rgba(0, 0, 0, .55);
+}
+
+.pickTitle {
+  display: -webkit-box;
+  margin-top: .25rem;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 1.375rem;
+  line-height: 1.5rem;
+  font-weight: var(--font-weight-bold);
+  overflow-wrap: anywhere;
+}
+
+.pickSubtitle {
+  margin-top: .1875rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-14);
+  line-height: 1.125rem;
+  color: rgba(0, 0, 0, .62);
+}
+
+.pickButtons {
+  position: absolute;
+  inset-inline-start: 1.25rem;
+  bottom: 1rem;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+}
+
+.pickPlay {
+  width: 3rem !important;
+  height: 3rem !important;
+  color: #fff !important;
+  background-color: rgba(0, 0, 0, .84) !important;
+}
+
+.pickHeart {
+  color: rgba(0, 0, 0, .8) !important;
+}
+
+// --- Search ---
+
+.searchField {
+  padding: .25rem $margin .5rem;
+
+  > * {
+    margin: 0 !important;
+  }
+}
+
+.scopes {
+  margin: .25rem .5rem .5rem;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: .75rem;
+  padding: .25rem $margin;
+}
+
+.tile {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  height: 6.5rem;
+  min-width: 0;
+  padding: .75rem;
+  overflow: hidden;
+  border-radius: $card-radius;
+  text-align: start;
+  color: #fff;
+  background:
+    linear-gradient(transparent 50%, rgba(0, 0, 0, .18)),
+    radial-gradient(circle at 90% 10%, var(--cover-light), transparent 60%),
+    linear-gradient(135deg, var(--cover-from), var(--cover-to));
+}
+
+.tileIcon {
+  position: absolute;
+  top: .25rem;
+  inset-inline-end: 0;
+  font-size: 3.25rem;
+  line-height: 1;
+  opacity: .9;
+  transform: rotate(-14deg);
+}
+
+.tileTitle {
+  position: relative;
+  max-width: 100%;
+  font-size: 1.0625rem;
+  line-height: 1.25rem;
+  font-weight: var(--font-weight-bold);
+  overflow-wrap: anywhere;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, .25);
+}
+
+// --- The head of a page ---
+
+.head {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: .5rem 1.75rem 0;
+  text-align: center;
+}
+
+.headCover {
+  width: 12.5rem;
+  box-shadow: 0 .75rem 1.5rem rgba(0, 0, 0, .2);
+
+  &.coverCircle {
+    width: 10rem;
+  }
+
+  .coverIcon {
+    font-size: 4rem;
+  }
+
+  .coverTitle {
+    padding: 1rem;
+    font-size: 1.5rem;
+  }
+}
+
+.headTitle {
+  max-width: 100%;
+  margin: 1.25rem 0 0;
+  font-size: 1.25rem;
+  line-height: 1.5rem;
+  font-weight: var(--font-weight-bold);
+  color: var(--primary-text-color);
+  overflow-wrap: anywhere;
+}
+
+.headArtist {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 1.125rem;
+  line-height: 1.5rem;
+  color: var(--primary-color);
+
+  &:disabled {
+    color: var(--secondary-text-color);
+  }
+}
+
+.headAbout {
+  max-width: 100%;
+  line-height: 1.25rem;
+  color: var(--secondary-text-color);
+  overflow-wrap: anywhere;
+}
+
+.headDetail {
+  min-height: 1rem;
+  margin-top: .25rem;
+  font-size: var(--font-size-13);
+  line-height: 1rem;
+  color: var(--secondary-text-color);
+}
+
+.headHeart {
+  position: absolute !important;
+  top: .5rem;
+  inset-inline-end: .75rem;
+}
+
+.headActions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: .25rem;
+}
+
+.wideButtons {
+  display: flex;
+  gap: .75rem;
+  margin: 1rem $margin .5rem;
+}
+
+.wideButton {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  gap: .375rem;
+  min-width: 0;
+  height: 2.75rem;
+  overflow: hidden;
+  border-radius: .75rem;
+  white-space: nowrap;
+  font-weight: var(--font-weight-bold);
+  color: var(--primary-color);
+  background-color: var(--light-primary-color);
+
+  > span:first-child {
+    font-size: 1.25rem;
+  }
+
+  &:disabled {
+    opacity: .5;
+  }
+}
+
+.textButton {
+  display: inline-flex;
+  align-items: center;
+  gap: .375rem;
+  min-height: 2.25rem;
+  padding: 0 .75rem;
+  border-radius: 1.125rem;
+  color: var(--primary-color);
+
+  &:disabled {
+    opacity: .5;
+  }
+
+  > span:first-child:not(:only-child) {
+    font-size: 1.25rem;
+  }
+}
+
+@media (hover: hover) {
+  .textButton:hover {
+    background-color: var(--light-primary-color);
+  }
+}
+
+// --- Waiting, failing, nothing ---
+
+.loading {
+  position: relative;
+  height: 5rem;
+}
+
+.placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: .375rem;
+  padding: 2.5rem 2rem;
+  text-align: center;
+}
+
+.placeholderIcon {
+  font-size: 2.5rem;
+  color: var(--secondary-text-color);
+}
+
+.placeholderTitle {
+  font-size: 1.125rem;
+  font-weight: var(--font-weight-bold);
+  color: var(--primary-text-color);
+}
+
+.placeholderText {
+  line-height: 1.375;
+  color: var(--secondary-text-color);
+}
+
+// --- The player at the bottom ---
+
+.barPlace {
+  position: absolute;
+  inset: auto .5rem .5rem;
+  z-index: 3;
+}
+
+.bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: $bar-height;
+  padding-inline: .5rem .25rem;
+  border-radius: 1rem;
+  background-color: var(--surface-color);
+  box-shadow: 0 0 0 1px var(--border-color), 0 .25rem 1rem rgba(0, 0, 0, .16);
+}
+
+.barLine {
+  position: absolute;
+  inset: 0 1rem auto;
+  height: 2px;
+}
+
+.barProgress {
+  --height: 2px;
+  --thumb-size: 0px;
+
+  &:before {
+    background-color: var(--border-color);
+  }
+}
+
+.barCover {
+  width: 2.5rem;
+  border-radius: .375rem;
+}
+
+.barText {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-inline: .625rem .25rem;
+}
+
+.barTitle,
+.barSubtitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: start;
+}
+
+.barTitle {
+  font-size: var(--font-size-15);
+  line-height: 1.25rem;
+  color: var(--primary-text-color);
+}
+
+.barSubtitle {
+  font-size: var(--font-size-13);
+  line-height: 1.125rem;
+  color: var(--secondary-text-color);
+}
+
+.barFailed {
+  color: var(--danger-color);
+}
+
+.bar > button {
+  flex: 0 0 auto;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+}
+
+.barPlay {
+  position: relative;
+  color: var(--primary-text-color);
+}
+
+// the glyphs of upstream's bar are pictures of a size each place gives them
+.bar :global(.audio-animated-icon) {
+  display: flex;
+  width: 1.5rem;
+  height: 1.5rem;
+  scale: 1.25;
+}
+
+.barPlayIcon {
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: auto;
+}
+
+.barPreloader {
+  position: static !important;
+  width: 1.375rem !important;
+  height: 1.375rem !important;
+  margin: auto !important;
+  transform: none !important;
+}
+
+// --- Windows ---
+
+.form {
+  --popup-width: 24rem;
+}
+
+.formFields {
+  display: grid;
+  gap: 1rem;
+  padding: .75rem 1rem 0;
+}
+
+.picker {
+  --popup-width: 25rem;
+  --popup-height: 32rem;
+}
+
+.pickerBody {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}

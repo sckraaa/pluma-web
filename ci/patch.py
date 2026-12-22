@@ -2010,6 +2010,7 @@ def patch(tree, c):
     # The sources and the strings of the Music section.
     music(tree)
     music_schema(tree)
+    music_section(tree)
 
 
 def verify(tree, c):
@@ -2160,6 +2161,7 @@ def verify(tree, c):
     verify_mention_all(sources)
     verify_music(tree, sources)
     verify_music_schema(sources)
+    verify_music_section(tree, sources)
 
 
 
@@ -7702,7 +7704,7 @@ def verify_mention_all(sources):
 # every source, as tsconfig.json names no "include" or "files"). ci/music.py
 # keeps any address but Pluma's out of it and out of the texts.
 MUSIC_DIR = "src/components/plumaMusic"
-MUSIC_READERS = {".ts": "ts", ".tsx": "ts"}
+MUSIC_READERS = {".ts": "ts", ".tsx": "ts", ".scss": "scss"}
 MUSIC_BUNDLED = ("en",)
 MUSIC_LANG = "src/lang.ts"
 MUSIC_LANG_ANCHOR = "\n  'Apply': 'Apply'\n};\n"
@@ -8073,6 +8075,178 @@ def verify_music_schema(sources):
     said = {rel: n for rel, text in sources.items() if (n := text.count("key: 'pluma_music'"))}
     if said != {MUSIC_SCHEMA_TS: 1}:
         raise PatchError(f"pluma_music is said in {said or 'no file'}, expected {MUSIC_SCHEMA_TS} once")
+
+
+# --- The Music section in the app -------------------------------------------------
+# How upstream's own files take the section in (tasks 144-148 of the server
+# repository, ADR 0077 sections 10 and 11; lines of the pinned tweb):
+# - its methods are a manager of the worker beside the others (createManagers.ts,
+#   manager.ts), which tells the tabs of a change of the library by an event;
+# - a document of a track has a reference of a few hours: its context asks the
+#   section for the track anew (references.ts 319-433, FILE_REFERENCE_EXPIRED);
+# - the section opens from the main menu and, while the strip of folders is on,
+#   from an icon there under the menu's; both only where isMusicShown (schema.ts)
+#   says so. Web K has no tab bar, so Contacts stay where they are, in the menu;
+# - a track plays in upstream's player as a local message. The bar over a chat has
+#   nowhere to lead from one (chat/audio.tsx, inert); from the section's it leads to
+#   the section. Listening to it is reported by the section's own method and not by
+#   messages.reportMusicListen, which knows no such document.
+MUSIC_SECTION_EDITS = (
+    ("src/lib/appManagers/createManagers.ts",
+     "import AppSavedMusicManager from '@appManagers/appSavedMusicManager';\n",
+     "import AppSavedMusicManager from '@appManagers/appSavedMusicManager';\n"
+     "import AppPlumaMusicManager from '@components/plumaMusic/manager'; // pluma\n"),
+    ("src/lib/appManagers/createManagers.ts",
+     "    appSavedMusicManager: new AppSavedMusicManager,\n",
+     "    appSavedMusicManager: new AppSavedMusicManager,\n"
+     "    appPlumaMusicManager: new AppPlumaMusicManager, // pluma\n"),
+    ("src/lib/appManagers/manager.ts",
+     "import type AppSavedMusicManager from '@appManagers/appSavedMusicManager';\n",
+     "import type AppSavedMusicManager from '@appManagers/appSavedMusicManager';\n"
+     "import type AppPlumaMusicManager from '@components/plumaMusic/manager'; // pluma\n"),
+    ("src/lib/appManagers/manager.ts",
+     "  protected appSavedMusicManager: AppSavedMusicManager;\n",
+     "  protected appSavedMusicManager: AppSavedMusicManager;\n"
+     "  protected appPlumaMusicManager: AppPlumaMusicManager; // pluma\n"),
+    ("src/lib/rootScope.ts",
+     "  'saved_music_update': {peerId: PeerId},\n",
+     "  'saved_music_update': {peerId: PeerId},\n"
+     "  'pluma_music_library': void, // pluma: the library of the Music section changed, here or on another device\n"),
+    ("src/lib/storages/references.ts",
+     "  ReferenceContext.referenceContextSavedMusic |\n",
+     "  ReferenceContext.referenceContextSavedMusic |\n"
+     "  ReferenceContext.referenceContextPlumaTrack | // pluma\n"),
+    ("src/lib/storages/references.ts",
+     "  /** The media of a rich draft: a topic's, or a monoforum thread's, under `threadId` */\n",
+     "  /** pluma: a track of the Music section, whose document plumaMusic.getTrackFile gives */\n"
+     "  export type referenceContextPlumaTrack = {\n"
+     "    type: 'plumaTrack',\n"
+     "    trackId: string | number\n"
+     "  };\n\n"
+     "  /** The media of a rich draft: a topic's, or a monoforum thread's, under `threadId` */\n"),
+    ("src/lib/storages/references.ts",
+     "      case 'draft':\n",
+     "      case 'plumaTrack': // pluma\n"
+     "        return this.appPlumaMusicManager.getTrackFile(context.trackId);\n\n"
+     "      case 'draft':\n"),
+    (STATE_TS,
+     "  plumaMusicSchema: number,\n",
+     "  plumaMusicSchema: number,\n"
+     "  // pluma: what was searched for in the Music section, the last first\n"
+     "  plumaMusicSearches: string[],\n"),
+    (STATE_TS,
+     "  plumaMusicSchema: 0, // pluma: of a build before the Music section\n",
+     "  plumaMusicSchema: 0, // pluma: of a build before the Music section\n"
+     "  plumaMusicSearches: [], // pluma\n"),
+    ("src/components/sidebarLeft/index.ts",
+     "import {AppContactsTab} from '@components/solidJsTabs/tabs';\n",
+     "import {AppContactsTab} from '@components/solidJsTabs/tabs';\n"
+     "import {AppPlumaMusicTab, isMusicShown, openMusicTab} from '@components/plumaMusic'; // pluma\n"),
+    ("src/components/sidebarLeft/index.ts",
+     "        }, 0);\n"
+     "      },\n"
+     "      separator: true\n"
+     "    }, btnArchive, {\n",
+     "        }, 0);\n"
+     "      },\n"
+     "      separator: true\n"
+     "    }, {\n"
+     "      // pluma: the Music section (ADR 0077 of the server)\n"
+     "      icon: 'note',\n"
+     "      text: 'Pluma.Music.Title',\n"
+     "      onClick: () => this.openMusic(),\n"
+     "      verify: async() => isMusicShown(await apiManagerProxy.getAppConfig())\n"
+     "    }, btnArchive, {\n"),
+    ("src/components/sidebarLeft/index.ts",
+     "  public openArchiveTab() {\n",
+     "  // pluma: the Music section; pressed again under its own pages it goes back to its first screen\n"
+     "  public async openMusic() {\n"
+     "    if(!this.getTab(AppPlumaMusicTab)) this.closeEverythingInside() && await pause(200);\n"
+     "    await openMusicTab(this);\n"
+     "  }\n\n"
+     "  public openArchiveTab() {\n"),
+    ("src/components/sidebarLeft/foldersSidebarContent/index.tsx",
+     "import {getFolderTitle} from '@components/sidebarLeft/foldersSidebarContent/utils';\n",
+     "import {getFolderTitle} from '@components/sidebarLeft/foldersSidebarContent/utils';\n"
+     "import {isMusicShown} from '@components/plumaMusic/schema'; // pluma\n"
+     "import {useAppConfig} from '@stores/appState'; // pluma\n"),
+    ("src/components/sidebarLeft/foldersSidebarContent/index.tsx",
+     "      <div class=\"folders-sidebar__scrollable-position\">\n",
+     "      {/* pluma: the Music section, always one press away (ADR 0077 of the server) */}\n"
+     "      <Show when={isMusicShown(useAppConfig())}>\n"
+     "        <FolderItem\n"
+     "          class=\"folders-sidebar__menu-button\"\n"
+     "          icon=\"note\"\n"
+     "          aria-label={I18n.format('Pluma.Music.Title', true)}\n"
+     "          onClick={() => appSidebarLeft.openMusic()}\n"
+     "        />\n"
+     "      </Show>\n\n"
+     "      <div class=\"folders-sidebar__scrollable-position\">\n"),
+    ("src/components/appMediaPlaybackController.ts",
+     "import MusicListenTracker from '@helpers/musicListenTracker';\n",
+     "import MusicListenTracker from '@helpers/musicListenTracker';\n"
+     "import {isMusicMid} from '@components/plumaMusic/message'; // pluma\n"),
+    ("src/components/appMediaPlaybackController.ts",
+     "      this.musicListenTracker.onPlay(details);\n",
+     "      // pluma: a track of the Music section is reported by the section's own method\n"
+     "      if(isMusicMid(details.message.mid)) this.musicListenTracker.finish();\n"
+     "      else this.musicListenTracker.onPlay(details);\n"),
+    ("src/components/chat/audio.tsx",
+     "import {openSavedMusicTab} from '@components/savedMusicActions';\n",
+     "import {openSavedMusicTab} from '@components/savedMusicActions';\n"
+     "import {isMusicMid} from '@components/plumaMusic/message'; // pluma\n"),
+    ("src/components/chat/audio.tsx",
+     "    const mid = +plate.container.dataset.mid;\n",
+     "    const mid = +plate.container.dataset.mid;\n"
+     "    // pluma: a track of the Music section leads back to the section\n"
+     "    if(isMusicMid(mid)) {\n"
+     "      hotReloadGuard.appSidebarLeft.openMusic();\n"
+     "      return;\n"
+     "    }\n\n"),
+    ("src/components/chat/audio.tsx",
+     "    setInert(!isSavedMusic && isLocal);\n",
+     "    setInert(!isSavedMusic && isLocal && !isMusicMid(message.mid)); // pluma\n"),
+)
+# What the section's sources rely on in upstream: a local message plays without a
+# chat, the media of a message is removed once another plays, the queue is asked
+# for the next track, the timecode is set before the media loads.
+MUSIC_SECTION_USES = (
+    ("src/components/appMediaPlaybackController.ts",
+     "        } else if(!listLoader.repositionTo?.(mid, peerId)) {\n"),
+    ("src/components/appMediaPlaybackController.ts",
+     "      if(details?.clean) {\n        this.removeMedia(media);\n"),
+    ("src/components/appMediaPlaybackController.ts",
+     "      return listLoader.goRound(length, dispatchJump);\n"),
+    ("src/components/appMediaPlaybackController.ts",
+     "  public resolveWaitingForLoadMedia(peerId: PeerId, mid: number, isScheduled?: boolean, slot?: number) {\n"),
+    ("src/components/wrappers/fakeAudioMessage.ts",
+     "      local: true,\n"),
+)
+
+
+def verify_music_section(tree, sources):
+    for rel, old, new in MUSIC_SECTION_EDITS:
+        if tree.read(rel).count(new) != 1:
+            raise PatchError(f"{rel}: the Music section, {new.strip().splitlines()[-1].strip()!r}, is not there")
+    for rel, use in MUSIC_SECTION_USES:
+        if tree.read(rel).count(use) != 1:
+            raise PatchError(f"{rel}: {use.strip()!r} is not there; the Music section's player relies on it")
+    # Its doors open only behind the key of the app config and the capability.
+    gate = sources[MUSIC_SCHEMA_TS]
+    if gate.count("  return capability > 0 && !!(appConfig as ") != 1:
+        raise PatchError(f"{MUSIC_SCHEMA_TS}: isMusicShown is not both the app config's key and the capability")
+    opened = {rel for rel, text in sources.items() if ".openMusic()" in text or "openMusicTab(" in text}
+    expected = {"src/components/sidebarLeft/index.ts", "src/components/sidebarLeft/foldersSidebarContent/index.tsx",
+                "src/components/chat/audio.tsx", f"{MUSIC_DIR}/index.ts"}
+    if opened != expected:
+        raise PatchError(f"the Music section is opened from {sorted(opened)}, expected {sorted(expected)}")
+
+
+def music_section(tree):
+    for rel, use in MUSIC_SECTION_USES:
+        tree.expect(rel, use)
+    for rel, old, new in MUSIC_SECTION_EDITS:
+        tree.replace(rel, old, new)
 
 
 def main(argv=None):

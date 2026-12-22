@@ -23,3 +23,11 @@ export function getMusicInitParams(capability = MUSIC_CAPABILITY): JSONObjectVal
     value: {_: 'jsonNumber', value: capability}
   }] : [];
 }
+
+/**
+ * Whether the app shows the section: the server turns it on with the key pluma_music of the app
+ * config, and answers its methods only to a session that declared the capability.
+ */
+export function isMusicShown(appConfig: object | undefined, capability = MUSIC_CAPABILITY): boolean {
+  return capability > 0 && !!(appConfig as {pluma_music?: boolean | number} | undefined)?.pluma_music;
+}

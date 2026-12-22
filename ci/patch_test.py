@@ -805,6 +805,10 @@ DAMAGE = (
     # join, a constructor or an id of it in upstream's schema.
     *((rel, old, damaged(old)) for rel, old, _ in patch.MUSIC_SCHEMA_EDITS),
     *((rel, text, damaged(text)) for rel, text in patch.MUSIC_SCHEMA_USES),
+    # The section in the app: its manager, its doors, its player. What it adds to the state stands on
+    # the edit of the schema above.
+    *((rel, old, damaged(old)) for rel, old, _ in patch.MUSIC_SECTION_EDITS if rel != patch.STATE_TS),
+    *((rel, text, damaged(text)) for rel, text in patch.MUSIC_SECTION_USES),
     ("src/layer.d.ts", "\nexport namespace MessageMedia {\n", "\nexport namespace MessageMedias {\n"),
     ("src/layer.d.ts", "export interface MethodDeclMap {\n", "export interface MethodsDeclMap {\n"),
     ("src/lib/mtproto/schema.ts", '"predicate":"messageMediaToDo"', '"predicate":"messageMediaPlumaTrack"'),
@@ -1248,6 +1252,37 @@ class UpstreamTest(unittest.TestCase):
         patch.verify(tree, c)
 
     @unittest.skipIf(not os.environ.get("CI") and not node_strips_types(), "no Node.js that strips types (22.6 or later)")
+    def test_music_section(self):
+        """The Music section in the app (tasks 144-148): it opens from the menu and
+        the strip of folders behind its gate alone, and its tracks play as local
+        messages upstream's own listening report knows nothing of."""
+        tree, _ = self.run_patch()
+        left = tree.read("src/components/sidebarLeft/index.ts")
+        self.assertIn("      verify: async() => isMusicShown(await apiManagerProxy.getAppConfig())\n", left)
+        self.assertLess(left.index("      text: 'SavedMessages',\n"), left.index("      text: 'Pluma.Music.Title',\n"))
+        self.assertLess(left.index("      text: 'Pluma.Music.Title',\n"), left.index("      text: 'MyStories.Title',\n"))
+        # The menu keeps the contacts: Web K has no tab bar they would leave.
+        self.assertEqual(left.count("      text: 'Contacts',\n"), 1)
+        strip = tree.read("src/components/sidebarLeft/foldersSidebarContent/index.tsx")
+        self.assertIn("      <Show when={isMusicShown(useAppConfig())}>\n", strip)
+        self.assertIn("      if(isMusicMid(details.message.mid)) this.musicListenTracker.finish();\n",
+                      tree.read("src/components/appMediaPlaybackController.ts"))
+        # Another door, or a gate that is not both, is refused.
+        for rel, old, new, error in (
+            ("src/components/plumaMusic/schema.ts", "  return capability > 0 && !!(appConfig as ",
+             "  return capability > 0 || !!(appConfig as ", "not the file of music/web"),
+            ("src/lib/appImManager.ts", "export class AppImManager",
+             "const x = () => appSidebarLeft.openMusic();\nexport class AppImManager", "is opened from"),
+            ("src/lib/storages/references.ts", "      case 'plumaTrack': // pluma\n", "      case 'plumaTracks':\n", "is not there"),
+        ):
+            with self.subTest(rel=rel):
+                text = tree.read(rel)
+                self.assertIn(old, text)
+                (self.root / rel).write_text(text.replace(old, new, 1), encoding="utf-8")
+                with self.assertRaisesRegex(patch.PatchError, error):
+                    patch.verify(tree, _)
+                (self.root / rel).write_text(text, encoding="utf-8")
+
     def test_music_types_are_the_generators(self):
         """layer.d.ts has what upstream's own generator makes of the schema with
         the section's lines: the same types, fields and maps. The order in a type
