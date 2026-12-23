@@ -1,0 +1,104 @@
+.skeleton {
+  overflow: hidden;
+  animation: come .3s .15s both;
+}
+
+.name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.line,
+.cover,
+.title,
+.picture {
+  background-color: var(--light-secondary-text-color);
+  border-radius: .375rem;
+}
+
+.line {
+  height: .75rem;
+}
+
+.small {
+  height: .625rem;
+  opacity: .6;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  height: 3.75rem;
+  padding-inline: 1.25rem;
+}
+
+.cover {
+  flex: 0 0 auto;
+  width: 2.75rem;
+  height: 2.75rem;
+}
+
+.names {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: .5rem;
+  max-width: 24rem;
+}
+
+.shelf {
+  margin-top: 1.25rem;
+}
+
+.title {
+  width: 9rem;
+  height: 1.125rem;
+  margin: 0 1rem .75rem;
+}
+
+.cards {
+  display: flex;
+  gap: .75rem;
+  padding-inline: 1rem;
+}
+
+.card {
+  flex: 0 0 auto;
+  width: 9rem;
+}
+
+.picture {
+  aspect-ratio: 1;
+  margin-bottom: .625rem;
+  border-radius: .75rem;
+}
+
+// the light that passes over them, when animations are on
+:global(body.animation-level-2) .row,
+:global(body.animation-level-2) .shelf {
+  animation: breathe 1.4s ease-in-out infinite alternate;
+
+  &:nth-child(even) {
+    animation-delay: .25s;
+  }
+}
+
+@keyframes come {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes breathe {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: .45;
+  }
+}

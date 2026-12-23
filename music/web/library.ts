@@ -81,7 +81,13 @@ export async function toggleSaved(item: SavedItem, save = !isSaved(item), tell?:
   mark(save);
   try {
     await rootScope.managers.appPlumaMusicManager.saveToLibrary(item, !save);
-    if(tell) toastNew({langPackKey: save ? 'Pluma.Music.AddedToLibrary' : 'Pluma.Music.RemovedFromLibrary'});
+    if(tell) {
+      const isTrack = item.kind === 'track';
+      toastNew({langPackKey: save ?
+        (isTrack ? 'Pluma.Music.AddedToLiked' : 'Pluma.Music.AddedToLibrary') :
+        (isTrack ? 'Pluma.Music.RemovedFromLiked' : 'Pluma.Music.RemovedFromLibrary')
+      });
+    }
   } catch(err) {
     log.error('the library did not take the change', err);
     mark(!save);

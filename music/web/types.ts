@@ -1,3 +1,4 @@
+import type {LyricsLine} from '@components/plumaMusic/lyrics';
 import type {PlumaMusicAlbum, PlumaMusicArtist, PlumaMusicPlaylist, PlumaMusicSection, PlumaMusicTrack} from '@layer';
 
 export type Track = PlumaMusicTrack.plumaMusicTrack;
@@ -46,4 +47,9 @@ export type DownloadStatus = {state: 'waiting' | 'loading' | 'done' | 'failed', 
 /** The new status of a track; nothing once it is not kept */
 export type DownloadChange = {id: MusicId, status?: DownloadStatus};
 /** A list kept as a whole */
-export type DownloadedPart = {kind: 'album', item: Album} | {kind: 'playlist', item: Playlist};
+export type DownloadedPart = {kind: 'album', item: Album} | {kind: 'playlist', item: Playlist} | {kind: 'liked', item: {id: 'all'}};
+/** How far a kept list is; `isStopped`: the user has stopped it, and what is here stays */
+export type DownloadedListState = {total: number, done: number, waiting: number, size: number, isStopped: boolean};
+
+/** The words of a track; with times, each line has its own */
+export type Lyrics = {synced: boolean, lines: LyricsLine[]};

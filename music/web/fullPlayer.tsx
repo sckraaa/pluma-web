@@ -6,6 +6,7 @@
 
 import {createEffect, createMemo, createSignal, JSX, onCleanup, Show, untrack, useContext} from 'solid-js';
 import appMediaPlaybackController from '@components/appMediaPlaybackController';
+import appNavigationController, {NavigationItem} from '@components/appNavigationController';
 import {createPlayPauseIcon} from '@components/audioAnimatedIcon';
 import type {ButtonMenuItemOptionsVerifiable} from '@components/buttonMenu';
 import ButtonMenuToggle from '@components/buttonMenuToggle';
@@ -26,6 +27,7 @@ import Cover from '@components/plumaMusic/cover';
 import {downloadOf, toggleDownload} from '@components/plumaMusic/downloaded';
 import {useLibraryIds} from '@components/plumaMusic/library';
 import Lyrics from '@components/plumaMusic/lyricsView';
+import Marquee from '@components/plumaMusic/marquee';
 import {getTrackMenu} from '@components/plumaMusic/menus';
 import {getColorsOf} from '@components/plumaMusic/palette';
 import player from '@components/plumaMusic/player';
@@ -33,6 +35,7 @@ import Queue from '@components/plumaMusic/queueView';
 import {PlayerNavigation, TAB_INDEX} from '@components/plumaMusic/screen';
 import {isWide} from '@components/plumaMusic/shell';
 import {shareMusic} from '@components/plumaMusic/share';
+import {createSkips, SkipFlash} from '@components/plumaMusic/skips';
 import Slider from '@components/plumaMusic/slider';
 import {createPlayerTime} from '@components/plumaMusic/time';
 import styles from '@components/plumaMusic/player.module.scss';
@@ -94,9 +97,27 @@ function FullPlayer(props: {pane?: Pane}) {
   const track = () => player.current;
   const isFile = () => isFileTrack(track());
   const {state} = player;
-  let isClosed = false;
-  onCleanup(() => isClosed = true);
-  const clip = createClip(({id}) => !isClosed && player.isCurrent(id));
+  const clip = createClip();
+  const skips = createSkips();
+
+  // * Back and Escape leave the words or the queue first, and then the player
+  createEffect(() => {
+    if(!chosen() || chosen() === 'cover' || pane() === (isWide() ? 'queue' : 'cover')) return;
+    const item: NavigationItem = {type: 'popup', onPop: () => void setPane(undefined)};
+    appNavigationController.pushItem(item);
+    onCleanup(() => appNavigationController.removeItem(item));
+  });
+
+  const showClip = () => {
+    if(clip.shown() || clip.waits()) {
+      clip.leave();
+      return;
+    }
+
+    // * a narrow window has the picture's place under the words or the queue
+    if(pane() !== 'cover' && !isWide()) setPane('cover');
+    clip.open(track());
+  };
 
   const openInSection = (target: Parameters<typeof hotReloadGuard.appSidebarLeft.openMusic>[0]) => {
     popup.hide();
@@ -118,13 +139,15 @@ function FullPlayer(props: {pane?: Pane}) {
         <div class={styles.art}>
           <button
             type="button"
-            class={classNames(styles.artwork, state.status !== 'playing' && styles.artworkPaused)}
+            class={classNames(styles.artwork, clip.shown() && styles.artworkHidden, state.status !== 'playing' && styles.artworkPaused)}
             tabIndex={-1}
             aria-hidden="true"
-            onClick={() => player.toggle()}
+            onClick={skips.press}
           >
             <Cover photo={track().cover} colors={getColorsOf(track().id)} size={400} title={track().title} />
+            <SkipFlash skip={skips.skip()} />
           </button>
+          <clip.View />
         </div>
       </Show>
       <div class={styles.names}>
@@ -134,16 +157,15 @@ function FullPlayer(props: {pane?: Pane}) {
           </button>
         </Show>
         <div class={styles.texts}>
-          <div class={styles.title} dir="auto">{track().title}</div>
+          <Marquee class={styles.title} text={track().title} />
           <button
             type="button"
             class={styles.performer}
             tabIndex={TAB_INDEX}
             disabled={track().artist_id === undefined}
-            dir="auto"
             onClick={() => navigation.openArtist({id: track().artist_id, name: track().performer})}
           >
-            {track().performer}
+            <Marquee text={track().performer} />
           </button>
         </div>
         <Show when={!isFile()}>
@@ -157,13 +179,15 @@ function FullPlayer(props: {pane?: Pane}) {
       <Show when={pane() === 'queue'}>
         <div class={styles.pane}><Queue navigation={navigation} /></div>
       </Show>
-      <Line isClipAwaited={clip.waits()} />
-      <Transport />
+      <div class={classNames(styles.controls, clip.shown() && styles.controlsHidden)}>
+        <Line />
+        <Transport />
+      </div>
       <Show when={pane() === 'cover' || isWide()}><Volume /></Show>
       <div class={styles.bottom}>
         <PaneButton icon="message_text" label="Pluma.Music.Lyrics" on={pane() === 'lyrics'} onClick={() => toggle('lyrics')} />
         <Show when={track().pFlags.has_clip}>
-          <PaneButton label="Pluma.Music.Clip" busy={clip.waits()} onClick={() => clip.open(track())}>
+          <PaneButton label="Pluma.Music.Clip" on={clip.shown()} busy={clip.waits()} onClick={showClip}>
             <Show when={!clip.waits()} fallback={<PreloaderTsx class={styles.clipPreloader} />}><IconTsx icon="videocamera" /></Show>
           </PaneButton>
         </Show>
@@ -243,7 +267,7 @@ function Menu(props: {navigation: PlayerNavigation, hide: () => void}) {
   );
 }
 
-function Line(props: {isClipAwaited: boolean}) {
+function Line() {
   let line!: HTMLDivElement;
   const {state} = player;
   const time = createPlayerTime(() => line);
@@ -266,11 +290,7 @@ function Line(props: {isClipAwaited: boolean}) {
       />
       <div class={styles.times} dir="ltr">
         <span>{toHHMMSS(shown())}</span>
-        <Show when={state.status === 'preparing'}><span class={styles.preparing} dir="auto">{i18n('Pluma.Music.Preparing')}</span></Show>
-        <Show when={state.status !== 'preparing' && props.isClipAwaited}>
-          <span class={styles.preparing} dir="auto" aria-live="polite">{i18n('Pluma.Music.ClipPreparing')}</span>
-        </Show>
-        <Show when={state.status === 'failed' && !props.isClipAwaited}><span class={styles.preparing} dir="auto">{i18n('Pluma.Music.PlayFailed')}</span></Show>
+        <Show when={state.status === 'failed'}><span class={styles.preparing} dir="auto">{i18n('Pluma.Music.PlayFailed')}</span></Show>
         <span>-{toHHMMSS(Math.max(0, duration() - shown()))}</span>
       </div>
     </div>

@@ -1091,7 +1091,7 @@ class UpstreamTest(unittest.TestCase):
         self.assertFalse(list((tree.root / "public/changelogs").glob(f"*_{c.version}.md")))
         # What Settings hides while Premium cannot be bought is not in its search.
         for key in patch.SETTINGS_SEARCH_SALE_ROWS:
-            self.assertIn(f"  'AppSettingsTab:{key}',\n", tree.read(patch.SETTINGS_SEARCH_OPENERS))
+            self.assertIn(f"  'AppSettingsTab:{key}'", tree.read(patch.SETTINGS_SEARCH_OPENERS))
         self.assertIn("!SALE_ENTRIES.has(entry.id)", tree.read(patch.SETTINGS_SEARCH_REGISTRY))
         # Gifts have no entry.
         self.assertNotIn("id: 'gifts'", tree.read("src/components/popups/myQrCode.tsx"))
@@ -1216,7 +1216,7 @@ class UpstreamTest(unittest.TestCase):
         this build does not declare, and the chats loaded anew when it changes."""
         tree, c = self.run_patch()
         constructors, methods = patch.music_schema_lines()
-        self.assertEqual((len(constructors), len(methods)), (49, 22))
+        self.assertEqual((len(constructors), len(methods)), (52, 34))
         _, _, schema = patch.schema_json(tree.read(patch.SCHEMA_TS))
         _, _, before = patch.schema_json(self.files[patch.SCHEMA_TS].decode("utf-8"))
         self.assertEqual(schema["layer"], c.layer)
@@ -1231,7 +1231,7 @@ class UpstreamTest(unittest.TestCase):
                       "value: {_: 'jsonNumber', value: 1}}, ...getMusicInitParams()]},\n", networker)
         self.assertIn("import {getMusicInitParams} from '@components/plumaMusic/schema'; // pluma\n", networker)
         # The build declares the section, and a state of an older build is told from this one's by 0.
-        self.assertEqual(patch.music_capability(tree.read(patch.MUSIC_SCHEMA_TS)), 1)
+        self.assertEqual(patch.music_capability(tree.read(patch.MUSIC_SCHEMA_TS)), 4)
         self.assertIn("  plumaMusicSchema: 0, // pluma", tree.read(patch.STATE_TS))
         state = tree.read(patch.LOAD_STATE)
         step = state[state.index("  VERSION: (writer: ReturnType<typeof StateWriter>) => {\n"):]
@@ -2904,14 +2904,14 @@ class MusicSchemaTest(unittest.TestCase):
         # no bytes, and every line is under the capability "music".
         text = patch.MUSIC_SCHEMA.read_text(encoding="utf-8")
         constructors, methods = patch.music_schema_lines()
-        self.assertEqual((len(constructors), len(methods)), (49, 22))
+        self.assertEqual((len(constructors), len(methods)), (52, 34))
         for name, number, fields, result in constructors + methods:
             with self.subTest(name=name):
                 line = name + "".join(f" {n}:{t}" for n, t in fields if not re.fullmatch(r"flags\.\d+\?true", t)) + f" = {result}"
                 line = line.replace("<", " ").replace(">", " ").replace("  ", " ").strip()
                 self.assertEqual(f"{number:08x}", f"{zlib.crc32(line.encode()):08x}")
-        self.assertEqual(len({number for _, number, _, _ in constructors + methods}), 71)
-        self.assertEqual(re.findall(r"(?m)^// capability: (.+)$", text), ["music 1"])
+        self.assertEqual(len({number for _, number, _, _ in constructors + methods}), 86)
+        self.assertEqual(re.findall(r"(?m)^// capability: (.+)$", text), ["music 1", "music 2", "music 3", "music 4"])
         self.assertLess(text.index("// capability: music 1"), text.index("\nplumaMusicTrack#"))
         for broken in ("plumaMusicTrack#c19f933 id:long = PlumaMusicTrack;\n---functions---\n", "x#00000001 = X\n", "x#00000001 = X;\n"):
             with self.subTest(broken=broken), self.assertRaisesRegex(patch.PatchError, "music/pluma_own.tl"):
@@ -2932,17 +2932,17 @@ class MusicSchemaTest(unittest.TestCase):
     def test_capability_is_gated(self):
         # The build declares the section; 0 is a build that declares nothing.
         source = (ROOT / "music/web/schema.ts").read_text(encoding="utf-8")
-        self.assertEqual(patch.music_capability(source), 1)
-        none = source.replace("MUSIC_CAPABILITY: number = 1;", "MUSIC_CAPABILITY: number = 0;")
+        self.assertEqual(patch.music_capability(source), 4)
+        none = source.replace("MUSIC_CAPABILITY: number = 4;", "MUSIC_CAPABILITY: number = 0;")
         self.assertEqual(patch.music_capability(none), 0)
-        with self.assertRaisesRegex(patch.PatchError, "MUSIC_CAPABILITY 2, music/pluma_own.tl has"):
-            patch.music_capability(source.replace("MUSIC_CAPABILITY: number = 1;", "MUSIC_CAPABILITY: number = 2;"))
+        with self.assertRaisesRegex(patch.PatchError, "MUSIC_CAPABILITY 5, music/pluma_own.tl has"):
+            patch.music_capability(source.replace("MUSIC_CAPABILITY: number = 4;", "MUSIC_CAPABILITY: number = 5;"))
         with self.assertRaisesRegex(patch.PatchError, "0 definitions"):
             patch.music_capability("")
         if not os.environ.get("CI") and not node_strips_types():
             self.skipTest("no Node.js that strips types (22.6 or later)")
         for text, params in ((none, []), (source, [{"_": "jsonObjectValue", "key": "pluma_music",
-                                                      "value": {"_": "jsonNumber", "value": 1}}])):
+                                                      "value": {"_": "jsonNumber", "value": 4}}])):
             with self.subTest(params=params), tempfile.TemporaryDirectory() as d:
                 ts = pathlib.Path(d) / "schema.ts"
                 ts.write_text(text, encoding="utf-8")

@@ -1,11 +1,13 @@
-import {JSX, Match, Switch} from 'solid-js';
+import {createSignal, JSX, Match, Switch} from 'solid-js';
 import {ButtonIconTsx} from '@components/buttonIconTsx';
 import ripple from '@components/ripple';
 import {IconTsx} from '@components/iconTsx';
 import {toastNew} from '@components/toast';
 import classNames from '@helpers/string/classNames';
 import I18n, {i18n, LangPackKey} from '@lib/langPack';
-import {downloadOf, downloadOfList, removeDownloadedList, startDownload} from '@components/plumaMusic/downloaded';
+import {
+  confirmDownload, confirmRemoval, createListState, removeDownloadedList, startDownload, stopDownloadedList
+} from '@components/plumaMusic/downloaded';
 import {isSaved, toggleSaved} from '@components/plumaMusic/library';
 import player from '@components/plumaMusic/player';
 import {TAB_INDEX} from '@components/plumaMusic/screen';
@@ -88,24 +90,51 @@ function Ring(props: {progress: number}) {
   );
 }
 
-/** Keeps a whole list in this browser, or takes it off */
+/**
+ * Keeps a whole list in this browser. On its way it is stopped, with what has come left here; pressed
+ * again it goes on, and one that is here in full is taken off.
+ */
 export function DownloadListButton(props: {tracks: Track[], part: DownloadedPart, more?: () => Promise<Track[]>, class?: string}) {
-  const state = () => props.more ? 'none' : downloadOfList(props.tracks);
-  const progress = () => {
-    const done = props.tracks.filter(({id}) => downloadOf(id)?.state === 'done').length;
-    return done / Math.max(1, props.tracks.length);
+  const kept = createListState(() => props.part);
+  const [isAsking, setIsAsking] = createSignal(false);
+  const state = () => {
+    const list = kept();
+    if(isAsking() || list?.waiting) return 'loading';
+    return list && !list.isStopped && list.done && list.done === list.total ? 'done' : 'none';
   };
-  const onClick = async() => {
-    if(state() !== 'none') {
-      removeDownloadedList(props.part);
-      return;
+  const progress = () => (kept()?.done ?? 0) / Math.max(1, kept()?.total ?? 0);
+  const text = (): LangPackKey => {
+    switch(state()) {
+      case 'loading': return 'Cancel';
+      case 'done': return 'Pluma.Music.RemoveDownload';
+      default: return 'Pluma.Music.DownloadAll';
     }
+  };
 
+  const download = async() => {
+    setIsAsking(true);
     try {
       const rest = await props.more?.() ?? [];
-      await startDownload([...props.tracks, ...rest].filter(player.canPlay), props.part);
+      const known = new Set(props.tracks.map(({id}) => id));
+      const tracks = [...props.tracks, ...rest.filter(({id}) => !known.has(id))].filter(player.canPlay);
+      if(await confirmDownload(tracks)) await startDownload(tracks, props.part);
     } catch(err) {
       toastNew({langPackKey: 'Pluma.Music.LoadFailed'});
+    } finally {
+      setIsAsking(false);
+    }
+  };
+  const onClick = async() => {
+    if(isAsking()) return;
+    switch(state()) {
+      case 'loading':
+        stopDownloadedList(props.part);
+        break;
+      case 'done':
+        if(await confirmRemoval(kept())) removeDownloadedList(props.part);
+        break;
+      default:
+        download();
     }
   };
   return (
@@ -113,8 +142,8 @@ export function DownloadListButton(props: {tracks: Track[], part: DownloadedPart
       class={classNames(styles.heart, state() === 'done' && styles.heartOn, props.class)}
       tabIndex={TAB_INDEX}
       disabled={!props.tracks.length}
-      aria-label={I18n.format(state() === 'none' ? 'Pluma.Music.Download' : 'Pluma.Music.RemoveDownload', true)}
-      title={I18n.format(state() === 'none' ? 'Pluma.Music.Download' : 'Pluma.Music.RemoveDownload', true)}
+      aria-label={I18n.format(text(), true)}
+      title={I18n.format(text(), true)}
       onClick={onClick}
     >
       <DownloadMark status={state() === 'none' ? undefined : {state: state() as 'loading' | 'done', progress: progress()}} />

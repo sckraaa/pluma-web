@@ -12,6 +12,7 @@ import I18n, {i18n, LangPackKey} from '@lib/langPack';
 import {useAppState} from '@stores/appState';
 import {isFileTrack} from '@components/plumaMusic/chatQueue';
 import Cover from '@components/plumaMusic/cover';
+import Marquee from '@components/plumaMusic/marquee';
 import {getTrackMenu} from '@components/plumaMusic/menus';
 import {getColorsOf} from '@components/plumaMusic/palette';
 import player from '@components/plumaMusic/player';
@@ -137,7 +138,7 @@ export default function Queue(props: {navigation: PlayerNavigation}) {
           >
             <Cover photo={entry.track.cover} colors={getColorsOf(entry.track.id)} size={44} class={styles.queueCover} />
             <div class={styles.queueNames}>
-              <div dir="auto">{entry.track.title}</div>
+              <Marquee text={entry.track.title} />
               <div class={styles.faint} dir="auto">{entry.track.performer}</div>
             </div>
             <ButtonIconTsx

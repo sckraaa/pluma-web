@@ -1,9 +1,11 @@
 import {createEffect, createSignal, For, Show} from 'solid-js';
+import {mediaEditorResultToAvatarPayload} from '@components/avatarEdit';
 import {IconTsx} from '@components/iconTsx';
 import InputField from '@components/inputField';
 import PopupElement, {createPopup, usePopupContext} from '@components/popups/indexTsx';
 import Row from '@components/rowTsx';
 import {toastNew} from '@components/toast';
+import {getFileAndOpenEditor} from '@helpers/getFileAndOpenEditor';
 import {subscribeOn} from '@helpers/solid/subscribeOn';
 import {i18n} from '@lib/langPack';
 import {logger} from '@lib/logger';
@@ -13,6 +15,7 @@ import Cover from '@components/plumaMusic/cover';
 import {createPaged} from '@components/plumaMusic/loading';
 import {getColorsAt} from '@components/plumaMusic/palette';
 import {LoadError, Loading} from '@components/plumaMusic/screen';
+import {toastWithPage} from '@components/plumaMusic/toastLink';
 import type {Playlist, Track} from '@components/plumaMusic/types';
 import styles from '@components/plumaMusic/music.module.scss';
 
@@ -95,8 +98,8 @@ function showPlaylistForm(options: {playlist?: Playlist, save: (title: string, a
 export function showNewPlaylist(tracks: Track[] = [], {appPlumaMusicManager} = bindManagersToSession(rootScope.managers)) {
   showPlaylistForm({
     save: async(title, about) => {
-      await appPlumaMusicManager.createPlaylist(title, about, tracks.map(({id}) => id));
-      if(tracks.length) toastNew({langPackKey: 'Pluma.Music.AddedToPlaylist'});
+      const playlist = await appPlumaMusicManager.createPlaylist(title, about, tracks.map(({id}) => id));
+      if(tracks.length) toastWithPage('Pluma.Music.AddedToPlaylist', {kind: 'playlist', item: playlist});
     }
   });
 }
@@ -107,6 +110,36 @@ export function showEditPlaylist(playlist: Playlist) {
     playlist,
     save: (title, about) => appPlumaMusicManager.editPlaylist(playlist, {title, about})
   });
+}
+
+/** Asks for a picture, cut to a square, and puts it on a playlist of the user's own */
+export function choosePlaylistCover(playlist: Playlist, onChange: (playlist: Playlist) => void) {
+  const managers = bindManagersToSession(rootScope.managers);
+  getFileAndOpenEditor({
+    isEditingForAvatar: true,
+    onFinish: async({editorResult}) => {
+      editorResult.animatedPreview?.remove();
+      try {
+        const {file} = await mediaEditorResultToAvatarPayload(editorResult, 'cover', managers);
+        onChange(await managers.appPlumaMusicManager.setPlaylistCover(playlist, await file()));
+        toastNew({langPackKey: 'Pluma.Music.CoverChanged'});
+      } catch(err) {
+        log.error('the cover was not set', err);
+        toastNew({langPackKey: 'Pluma.Music.ActionFailed'});
+      }
+    }
+  });
+}
+
+/** Takes the user's own picture off a playlist: the server draws its cover of the tracks again */
+export async function resetPlaylistCover(playlist: Playlist, onChange: (playlist: Playlist) => void) {
+  try {
+    onChange(await bindManagersToSession(rootScope.managers).appPlumaMusicManager.setPlaylistCover(playlist));
+    toastNew({langPackKey: 'Pluma.Music.CoverChanged'});
+  } catch(err) {
+    log.error('the cover was not taken off', err);
+    toastNew({langPackKey: 'Pluma.Music.ActionFailed'});
+  }
 }
 
 /** Puts tracks into one of the user's own playlists, or into a new one */
@@ -122,8 +155,8 @@ export default function showPlaylistPicker(getTracks: () => MaybePromise<Track[]
   };
 
   const add = (playlist: Playlist) => run(async(tracks) => {
-    await managers.appPlumaMusicManager.editPlaylist(playlist, {add: tracks.map(({id}) => id)});
-    toastNew({langPackKey: 'Pluma.Music.AddedToPlaylist'});
+    const edited = await managers.appPlumaMusicManager.editPlaylist(playlist, {add: tracks.map(({id}) => id)});
+    toastWithPage('Pluma.Music.AddedToPlaylist', {kind: 'playlist', item: edited});
   });
 
   const List = () => {

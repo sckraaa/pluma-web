@@ -13,6 +13,7 @@ import Cover from '@components/plumaMusic/cover';
 import {PLAY_ERROR_KEYS, toMusicError} from '@components/plumaMusic/errors';
 import {inColumns, Pick} from '@components/plumaMusic/homeModel';
 import {startArtistRadio} from '@components/plumaMusic/menus';
+import OwnCover, {OwnPlaylist} from '@components/plumaMusic/ownCover';
 import {ColorRow, Colors, getColorsAt} from '@components/plumaMusic/palette';
 import player from '@components/plumaMusic/player';
 import {TrackRow} from '@components/plumaMusic/rows';
@@ -118,6 +119,16 @@ export function AlbumCard(props: {album: Album, place: number, row?: ColorRow, w
         navigation.openAlbum(props.album);
       }}
     />
+  );
+}
+
+/** A playlist the section keeps itself */
+export function OwnCard(props: {name: OwnPlaylist, title: LangPackKey, onClick: () => void}) {
+  return (
+    <button type="button" class={classNames(styles.card, styles.cardWide)} tabIndex={TAB_INDEX} onClick={() => props.onClick()}>
+      <div class={styles.cardCover}><OwnCover name={props.name} class={styles.ownCover} /></div>
+      <div class={styles.cardTitle}>{i18n(props.title)}</div>
+    </button>
   );
 }
 

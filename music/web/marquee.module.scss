@@ -1,0 +1,49 @@
+.line {
+  overflow: hidden;
+  white-space: nowrap;
+
+  &:dir(rtl) {
+    --way: 1;
+  }
+}
+
+.tape {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.name {
+  display: inline-block;
+  vertical-align: top;
+}
+
+// * at rest the name is cut with its dots, as any other
+.tape:not(.moving) .name {
+  display: inline;
+}
+
+.moving {
+  display: inline-block;
+  overflow: visible;
+  vertical-align: top;
+  // * it stands long enough to be recognised, then goes round once
+  animation: go calc(var(--time) + 3s) linear infinite;
+  will-change: transform;
+}
+
+.again {
+  display: inline-block;
+  vertical-align: top;
+  padding-inline-start: var(--gap);
+}
+
+@keyframes go {
+  0%,
+  20% {
+    transform: none;
+  }
+
+  100% {
+    transform: translateX(calc(var(--length) * var(--way, -1)));
+  }
+}

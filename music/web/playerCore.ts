@@ -230,6 +230,14 @@ export class MusicPlayer {
     return this.setQueue([entry], 0, source) && this.load(0);
   }
 
+  /** Shows a queue where it was left, silent: the first press goes on from there */
+  public restore(tracks: Track[], index: number, position: number) {
+    if(this.state.index >= 0 || !tracks[index]) return;
+    ++this.queue;
+    this.position = position;
+    this.setState({entries: toEntries(tracks), index, status: 'paused', startsAt: position});
+  }
+
   private setQueue(entries: PlayerEntry[], index: number, source: QueueSource) {
     const entry = entries[index];
     if(!entry) {

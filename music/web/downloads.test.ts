@@ -19,6 +19,7 @@ function setup(files = new Map<string, any>()) {
     },
     getTrackFile: vi.fn(async(id: number) => ({track: track(id), doc: {id: 'doc' + id}})),
     download: vi.fn(async() => new Blob(['music'])),
+    getLyrics: vi.fn(async(id: number) => ({synced: false, lines: [{text: 'Words of ' + id}]})),
     uncache: vi.fn(),
     onChange: vi.fn(),
     log: vi.fn()
@@ -164,4 +165,56 @@ test('an index that did not open is not taken for an empty one', async() => {
   await downloads.add([track(2)]);
   await settle();
   expect(await states(downloads)).toEqual(['1 done', '2 done']);
+});
+
+test('a whole library goes one by one, and spares what the server has to fetch', async() => {
+  const {downloads, deps} = setup();
+  const tracks = Array.from({length: 60}, (_, i) => track(i + 1));
+  // * the server has the first five at hand, and fetches the rest
+  deps.getTrackFile.mockImplementation(async(id: number) => {
+    if(id > 5) await new Promise((resolve) => setTimeout(resolve, 3000));
+    return {track: track(id), doc: {id: 'doc' + id}};
+  });
+  const liked = {kind: 'liked', item: {id: 'all'}} as const;
+  await downloads.add(tracks, liked);
+  await settle(1500);
+  expect(await downloads.getListState(liked)).toMatchObject({total: 60, done: 5, waiting: 55, isStopped: false});
+  await settle(30000);
+  // * ten seconds from the start of one to the start of the next
+  expect(deps.getTrackFile.mock.calls.length).toBeGreaterThanOrEqual(8);
+  expect(deps.getTrackFile.mock.calls.length).toBeLessThanOrEqual(9);
+
+  await downloads.stopList(liked);
+  await settle(15000);
+  const asked = deps.getTrackFile.mock.calls.length;
+  const state = await downloads.getListState(liked);
+  expect(state).toMatchObject({waiting: 0, isStopped: true});
+  expect(state.done).toBe(state.total);
+  await settle(30000);
+  expect(deps.getTrackFile.mock.calls.length).toBe(asked);
+
+  // * asked for again, it goes on with what is not here, and is deleted as a whole
+  await downloads.add(tracks, liked);
+  expect(await downloads.getListState(liked)).toMatchObject({total: 60, isStopped: false});
+  await downloads.removeList(liked);
+  await settle(9000);
+  expect(await states(downloads)).toEqual([]);
+  expect(await downloads.getListState(liked)).toBeUndefined();
+});
+
+test('the words of a kept track are there without a network, and go with it', async() => {
+  const {downloads, deps, files} = setup();
+  await downloads.add([track(1)]);
+  await settle();
+  expect(files.has('1_1_lyrics')).toBe(true);
+  deps.getLyrics.mockRejectedValue({type: 'NETWORK_ERROR'});
+  expect(await downloads.getLyrics(1)).toEqual({synced: false, lines: [{text: 'Words of 1'}]});
+  await expect(downloads.getLyrics(2)).rejects.toMatchObject({type: 'NETWORK_ERROR'});
+  // * the better ones come behind the kept
+  deps.getLyrics.mockResolvedValue({synced: false, lines: [{text: 'Better'}]});
+  await downloads.getLyrics(1);
+  await settle();
+  expect((await downloads.getLyrics(1)).lines[0].text).toBe('Better');
+  await downloads.remove([1]);
+  expect([...files.keys()]).toEqual(['1_index']);
 });

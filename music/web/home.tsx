@@ -8,8 +8,9 @@ import I18n from '@lib/langPack';
 import {isHomeEmpty, readHome} from '@components/plumaMusic/homeModel';
 import {createLoad} from '@components/plumaMusic/loading';
 import {getColorsAt} from '@components/plumaMusic/palette';
-import {LoadError, Loading, Placeholder, useMusicNavigation} from '@components/plumaMusic/screen';
+import {LoadError, Placeholder, useMusicNavigation} from '@components/plumaMusic/screen';
 import type {Section} from '@components/plumaMusic/types';
+import {SkeletonShelves} from '@components/plumaMusic/skeleton';
 import styles from '@components/plumaMusic/music.module.scss';
 
 export function createHomeLoad() {
@@ -33,7 +34,7 @@ export default function Home(props: {load: ReturnType<typeof createHomeLoad>}) {
     <Show
       when={home()}
       fallback={
-        <Show when={props.load.error()} fallback={<Loading />}>
+        <Show when={props.load.error()} fallback={<SkeletonShelves />}>
           <LoadError error={props.load.error()} onRetry={props.load.reload} />
         </Show>
       }

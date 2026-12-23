@@ -11,10 +11,20 @@ import pause from '@helpers/schedulers/pause';
 import CacheStorageController from '@lib/files/cacheStorage';
 import type {CancellablePromise} from '@helpers/cancellablePromise';
 import {getErrorType, toMusicError} from '@components/plumaMusic/errors';
-import type {Album, DownloadChange, DownloadedPart, DownloadError, DownloadStatus, MusicId, Playlist, Track} from '@components/plumaMusic/types';
+import type {DownloadChange, DownloadedListState, DownloadedPart, DownloadError, DownloadStatus, Lyrics, MusicId, Track} from '@components/plumaMusic/types';
 
 /** The server's own load is the limit, not a quota: a list goes a track or two at a time */
 const AT_ONCE = 2;
+/**
+ * More than this in the queue is a whole library. Most of its tracks the server has to fetch first, and
+ * it would be refused by where they come from: they go one by one, this far apart. One that the server
+ * had at hand (it answered at once) makes nobody wait.
+ */
+const LONG_QUEUE = 50;
+const LONG_QUEUE_GAP = 10e3;
+const AT_HAND = 1000;
+/** The index of a library is megabytes: with a long queue it is written this rarely */
+const LONG_QUEUE_SAVE = 30e3;
 const PREPARING_PAUSE = 2000;
 const PREPARING_LIMIT = 5 * 60e3;
 /** What was asked for as a single track and not with a list */
@@ -34,7 +44,7 @@ type Entry = {
 
 type Index = {
   entries: Record<string, Entry>,
-  lists: Record<string, {kind: 'album', item: Album} | {kind: 'playlist', item: Playlist}>,
+  lists: Record<string, DownloadedPart & {isStopped?: boolean}>,
   /** How much may be kept, in bytes; nothing for as much as there is room for */
   limit?: number
 };
@@ -44,6 +54,7 @@ export type DownloadsDeps = {
   storage: Pick<CacheStorageController, 'getFile' | 'saveFile' | 'delete'>,
   getTrackFile: (id: MusicId) => Promise<{track: Track, doc: MyDocument}>,
   download: (doc: MyDocument) => CancellablePromise<Blob>,
+  getLyrics: (id: MusicId) => Promise<Lyrics>,
   /** Takes the file out of the cache it was downloaded through */
   uncache: (doc: MyDocument) => void,
   onChange: (changes: DownloadChange[]) => void,
@@ -51,8 +62,9 @@ export type DownloadsDeps = {
 };
 
 export const getFileName = (userId: string | number, id: MusicId) => `${userId}_${id}`;
+const getLyricsName = (userId: string | number, id: MusicId) => `${userId}_${id}_lyrics`;
 const getIndexName = (userId: string | number) => `${userId}_index`;
-const keyOfList = (kind: 'album' | 'playlist', id: MusicId) => `${kind}_${id}`;
+const keyOfList = (kind: DownloadedPart['kind'], id: MusicId) => `${kind}_${id}`;
 
 export function toDownloadError(err: unknown): DownloadError {
   const {name} = (err ?? {}) as Error;
@@ -72,6 +84,10 @@ export class MusicDownloads {
   private fetching = new Set<string>();
   /** How much of the limit is taken by the files being fetched */
   private coming = new Map<string, number>();
+  /** When a long queue may go on */
+  private nextAt = 0;
+  private nextTimer: ReturnType<typeof setTimeout>;
+  private savedAt = 0;
 
   constructor(private deps: DownloadsDeps) {}
 
@@ -85,16 +101,25 @@ export class MusicDownloads {
     }).then((index?: Index) => {
       this.index = index ?? {entries: {}, lists: {}};
       // * what the last session did not finish goes on
+      const waiting: string[] = [];
       Object.entries(this.index.entries).forEach(([key, {doc, isOver}]) => {
         if(isOver) this.statuses.set(key, {state: 'failed', error: 'limit'});
-        else if(!doc) this.enqueue(key);
+        else if(!doc) waiting.push(key);
       });
+      this.enqueue(waiting);
       this.run();
       return this.index;
     });
   }
 
+  /** After a file has come: lost with a closed browser, the file is only fetched again */
+  private saveSoon() {
+    if(this.queue.length > LONG_QUEUE && Date.now() - this.savedAt < LONG_QUEUE_SAVE) return;
+    return this.save();
+  }
+
   private save() {
+    this.savedAt = Date.now();
     // * one after another: a write of an older index does not land over a newer one
     return this.saving = this.saving.then(() => {
       const blob = new Blob([JSON.stringify(this.index)], {type: 'application/json'});
@@ -108,20 +133,37 @@ export class MusicDownloads {
     this.deps.onChange([{id: key, status}]);
   }
 
-  private enqueue(key: string) {
-    if(this.queue.includes(key) || this.statuses.get(key)?.state === 'loading') return;
-    if(this.fetching.has(key)) {
-      this.setStatus(key, {state: 'loading', progress: 0});
-      return;
+  private enqueue(keys: string[]) {
+    const queued = new Set(this.queue);
+    const changes: DownloadChange[] = [];
+    for(const key of keys) {
+      if(queued.has(key) || this.statuses.get(key)?.state === 'loading') continue;
+      const status: DownloadStatus = this.fetching.has(key) ? {state: 'loading', progress: 0} : {state: 'waiting'};
+      if(status.state === 'waiting') {
+        queued.add(key);
+        this.queue.push(key);
+      }
+
+      this.statuses.set(key, status);
+      changes.push({id: key, status});
     }
 
-    this.queue.push(key);
-    this.setStatus(key, {state: 'waiting'});
+    if(changes.length) this.deps.onChange(changes);
   }
 
   private run() {
-    while(this.fetching.size < AT_ONCE && this.queue.length) {
+    clearTimeout(this.nextTimer);
+    while(this.queue.length) {
+      const isLong = this.queue.length > LONG_QUEUE;
+      if(this.fetching.size >= (isLong ? 1 : AT_ONCE)) return;
+      const wait = this.nextAt - Date.now();
+      if(isLong && wait > 0) {
+        this.nextTimer = setTimeout(() => this.run(), wait);
+        return;
+      }
+
       const key = this.queue.shift();
+      this.nextAt = Date.now() + LONG_QUEUE_GAP;
       this.fetching.add(key);
       this.fetch(key).finally(() => {
         this.fetching.delete(key);
@@ -129,7 +171,7 @@ export class MusicDownloads {
         if(this.isWanted(key) && this.statuses.get(key)?.state !== 'failed') {
           // * refused, and asked for again as it was given up
           this.statuses.delete(key);
-          this.enqueue(key);
+          this.enqueue([key]);
         }
 
         this.run();
@@ -165,11 +207,11 @@ export class MusicDownloads {
     return !limit || [...this.coming.values()].reduce((sum, other) => sum + other, this.getSize() + size) <= limit;
   }
 
-  /** Nothing more fits: those that wait would only say the same */
-  private async stopAtLimit(key: string) {
+  /** Nothing more fits, the limit or the disk: those that wait would only say the same */
+  private async stopAtLimit(key: string, error: 'limit' | 'space') {
     const keys = [key, ...this.queue];
     this.queue = [];
-    const status: DownloadStatus = {state: 'failed', error: 'limit'};
+    const status: DownloadStatus = {state: 'failed', error};
     keys.forEach((key) => {
       this.index.entries[key].isOver = true;
       this.statuses.set(key, status);
@@ -182,12 +224,14 @@ export class MusicDownloads {
     if(!this.isWanted(key)) return;
     this.setStatus(key, {state: 'loading', progress: 0});
     try {
+      const asked = Date.now();
       const file = await this.getFile(key);
+      if(Date.now() - asked < AT_HAND) this.nextAt = 0;
       if(!file || !this.isWanted(key)) return;
 
       const size = +file.doc.size || 0;
       if(!this.fits(size)) {
-        await this.stopAtLimit(key);
+        await this.stopAtLimit(key, 'limit');
         return;
       }
 
@@ -212,20 +256,36 @@ export class MusicDownloads {
       }
 
       Object.assign(this.index.entries[key], {track: file.track, doc: file.doc, size: blob.size, date: Date.now()});
-      await this.save();
+      await this.saveSoon();
       this.setStatus(key, {state: 'done'});
+      this.fetchLyrics(file.track.id).catch((err) => this.deps.log('the words of a track were not kept', err));
     } catch(err) {
       this.deps.log('a track was not downloaded', err);
-      if(this.isWanted(key)) this.setStatus(key, {state: 'failed', error: toDownloadError(err)});
+      if(!this.isWanted(key)) return;
+      const error = toDownloadError(err);
+      if(error === 'space') await this.stopAtLimit(key, error);
+      else this.setStatus(key, {state: 'failed', error});
     }
   }
 
   private async deleteFile(key: string) {
     try {
-      await this.deps.storage.delete(getFileName(this.deps.userId(), key));
+      const userId = this.deps.userId();
+      await Promise.all([getFileName(userId, key), getLyricsName(userId, key)].map((name) => this.deps.storage.delete(name)));
     } catch(err) {
       this.deps.log('a file was not deleted', err);
     }
+  }
+
+  /** The words from the server, kept beside the file of a track that is here */
+  private async fetchLyrics(id: MusicId) {
+    const lyrics = await this.deps.getLyrics(id);
+    if(this.index.entries['' + id]?.doc) {
+      const blob = new Blob([JSON.stringify(lyrics)], {type: 'application/json'});
+      await this.deps.storage.saveFile(getLyricsName(this.deps.userId(), id), blob);
+    }
+
+    return lyrics;
   }
 
   // --- What the tabs ask ---
@@ -251,6 +311,24 @@ export class MusicDownloads {
     };
   }
 
+  /** How far a list is; nothing for one that is not kept */
+  public async getListState({kind, item}: DownloadedPart): Promise<DownloadedListState | undefined> {
+    const {entries, lists} = await this.load();
+    const part = keyOfList(kind, item.id);
+    if(!lists[part]) return;
+    const state = {total: 0, done: 0, waiting: 0, size: 0, isStopped: !!lists[part].isStopped};
+    for(const key in entries) {
+      const {parts, doc, size} = entries[key];
+      if(!parts.includes(part)) continue;
+      ++state.total;
+      state.size += size ?? 0;
+      if(doc) ++state.done;
+      else if(this.statuses.get(key)?.state !== 'failed') ++state.waiting;
+    }
+
+    return state;
+  }
+
   /** What is kept already stays, over a smaller limit too; 0 for no limit */
   public async setLimit(limit: number) {
     const index = await this.load();
@@ -262,7 +340,10 @@ export class MusicDownloads {
   public async add(tracks: Track[], list?: DownloadedPart) {
     const {entries, lists} = await this.load();
     const part = list ? keyOfList(list.kind, list.item.id) : ALONE;
-    if(list) lists[part] = list;
+    if(list) lists[part] = {...list};
+    const wanted: string[] = [];
+    // * the index is in the order of the list, and the queue too
+    const now = Date.now();
     for(const track of tracks) {
       const key = '' + track.id;
       const entry = entries[key];
@@ -271,11 +352,13 @@ export class MusicDownloads {
         if(entry.doc) continue;
         delete entry.isOver;
       } else {
-        entries[key] = {track, date: Date.now(), parts: [part]};
+        entries[key] = {track, date: now, parts: [part]};
       }
 
-      this.enqueue(key);
+      wanted.push(key);
     }
+
+    this.enqueue(wanted);
 
     await this.save();
     this.run();
@@ -296,27 +379,63 @@ export class MusicDownloads {
     // * one asked for again meanwhile stays
     const gone = () => keys.filter((key) => !entries[key]);
     await Promise.all(gone().map((key) => this.deleteFile(key)));
-    gone().forEach((key) => this.setStatus(key));
+    const left = gone();
+    left.forEach((key) => this.statuses.delete(key));
+    // * with no track left to tell of, the list itself has changed
+    this.deps.onChange(left.map((id) => ({id})));
   }
 
-  /** Stops keeping a list: its tracks go, except those kept for something else too */
-  public async removeList({kind, item}: DownloadedPart) {
-    const {entries, lists} = await this.load();
-    const part = keyOfList(kind, item.id);
+  /** Takes tracks out of a list; answers those that nothing else keeps */
+  private leave(part: string, isLeaving: (entry: Entry) => boolean) {
     const alone: MusicId[] = [];
-    for(const entry of Object.values(entries)) {
-      if(!entry.parts.includes(part)) continue;
+    for(const entry of Object.values(this.index.entries)) {
+      if(!entry.parts.includes(part) || !isLeaving(entry)) continue;
       if(entry.parts.length === 1) alone.push(entry.track.id);
       else entry.parts = entry.parts.filter((other) => other !== part);
     }
 
+    return alone;
+  }
+
+  /** Stops keeping a list: its tracks go, except those kept for something else too */
+  public async removeList({kind, item}: DownloadedPart) {
+    const {lists} = await this.load();
+    const part = keyOfList(kind, item.id);
+    const alone = this.leave(part, () => true);
     delete lists[part];
     await this.remove(alone);
+  }
+
+  /** Stops the download of a list: what is here stays, and the rest is not waited for */
+  public async stopList({kind, item}: DownloadedPart) {
+    const {lists} = await this.load();
+    const part = keyOfList(kind, item.id);
+    if(!lists[part]) return;
+    lists[part].isStopped = true;
+    await this.remove(this.leave(part, ({doc}) => !doc));
   }
 
   public async removeAll() {
     const {entries} = await this.load();
     await this.remove(Object.values(entries).map(({track}) => track.id));
+  }
+
+  /** The words of a track: of one kept here at once and without a network; they are made better on the server, and come next time */
+  public async getLyrics(id: MusicId): Promise<Lyrics> {
+    // * a browser that keeps nothing still shows them
+    const index = await this.load().catch(() => {});
+    if(!index) return this.deps.getLyrics(id);
+    const fetching = this.fetchLyrics(id);
+    if(!index.entries['' + id]?.doc) return fetching;
+    try {
+      const lyrics: Lyrics = await this.deps.storage.getFile(getLyricsName(this.deps.userId(), id), 'json');
+      if(!lyrics.lines.length) return await fetching.catch(() => lyrics);
+      fetching.catch((err) => this.deps.log('the kept words were not brought up to date', err));
+      return lyrics;
+    } catch(err) {
+      // * kept before the words were, or no longer there
+      return fetching;
+    }
   }
 
   /** What a tab needs to play a track kept here; nothing for one that is not */

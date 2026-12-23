@@ -10,6 +10,7 @@ import {ArtistCard} from '@components/plumaMusic/cards';
 import {DownloadMark, Heart} from '@components/plumaMusic/controls';
 import Cover from '@components/plumaMusic/cover';
 import {downloadOf, toggleDownload} from '@components/plumaMusic/downloaded';
+import Marquee from '@components/plumaMusic/marquee';
 import {getTrackMenu} from '@components/plumaMusic/menus';
 import {Colors, getColorsOf} from '@components/plumaMusic/palette';
 import player from '@components/plumaMusic/player';
@@ -118,7 +119,9 @@ export function TrackRow(props: {
       </Row.Media>
       <Row.Title class={styles.rowTitle}>
         <Show when={props.place && !props.noCover}><span class={styles.place}>{props.place}</span></Show>
-        <span class={styles.rowTitleText} dir="auto">{props.track.title}</span>
+        <Show when={isCurrent()} fallback={<span class={styles.rowTitleText} dir="auto">{props.track.title}</span>}>
+          <Marquee class={styles.rowTitleText} text={props.track.title} />
+        </Show>
         <Show when={props.track.pFlags.explicit}><ExplicitBadge /></Show>
       </Row.Title>
       <Row.Subtitle class={classNames(styles.rowTitleText, canPlay() && props.subtitle === props.track.album && styles.trackSubtitle)}>

@@ -1,10 +1,12 @@
 import type {
   Document,
+  InputFile,
   InputPlumaMusicItem,
   InputPlumaMusicPlaylist,
   PlumaMusicChart,
   PlumaMusicFilter,
   PlumaMusicItems,
+  PlumaMusicTransfer,
   PlumaUserListening
 } from '@layer';
 import {AppManager} from '@appManagers/manager';
@@ -21,6 +23,7 @@ import type {
   DownloadedPart,
   LibraryIds,
   Listening,
+  Lyrics,
   MusicFilter,
   MusicId,
   MusicItems,
@@ -80,6 +83,11 @@ export default class AppPlumaMusicManager extends AppManager {
         this.rootScope.dispatchEvent('pluma_music_listening', this.toListening(listening));
       }
     });
+  }
+
+  /** The server moves tracks here by itself and tells of it only when asked (getTransfers) */
+  public libraryChanged() {
+    this.onLibraryChange();
   }
 
   private onLibraryChange() {
@@ -215,7 +223,11 @@ export default class AppPlumaMusicManager extends AppManager {
   }
 
   /** The words of a track; with times, each line has its own */
-  public async getLyrics(id: MusicId) {
+  public getLyrics(id: MusicId) {
+    return this.kept.getLyrics(id);
+  }
+
+  private async requestLyrics(id: MusicId): Promise<Lyrics> {
     const {pFlags, lines} = await this.apiManager.invokeApi('plumaMusic.getLyrics', {track_id: id});
     const synced = !!pFlags.synced && lines.every(({time_ms}) => time_ms !== undefined);
     return {synced, lines: lines.map(({time_ms, text}) => ({time: time_ms && time_ms / 1000, text}))};
@@ -223,6 +235,16 @@ export default class AppPlumaMusicManager extends AppManager {
 
   public getSuggestions(q: string) {
     return this.apiManager.invokeApi('plumaMusic.getSuggestions', {q});
+  }
+
+  /** What the search offers while it is typed: things of the catalog, with their covers */
+  public async getHints(q: string) {
+    const items = await this.apiManager.invokeApi('plumaMusic.getHints', {q});
+    if(items._ !== 'plumaMusic.items') {
+      throw new Error('plumaMusic.getHints: not modified, with no hash sent');
+    }
+
+    return this.saveItems(items);
   }
 
   public async getAlbum(id: MusicId) {
@@ -305,6 +327,16 @@ export default class AppPlumaMusicManager extends AppManager {
     return this.savePlaylists([edited])[0];
   }
 
+  /** The user's own cover of a playlist; without a file the drawn one is back */
+  public async setPlaylistCover(playlist: Playlist, file?: InputFile) {
+    const edited = await this.apiManager.invokeApi('plumaMusic.setPlaylistCover', {
+      playlist: this.getInputPlaylist(playlist),
+      file
+    });
+    this.onLibraryChange();
+    return this.savePlaylists([edited])[0];
+  }
+
   public async deletePlaylist(playlist: Playlist) {
     await this.apiManager.invokeApi('plumaMusic.deletePlaylist', {playlist: this.getInputPlaylist(playlist)});
     this.onLibraryChange();
@@ -347,6 +379,57 @@ export default class AppPlumaMusicManager extends AppManager {
     this.onLibraryChange();
   }
 
+  // * where the user stopped, for the next start of any of their devices
+  public async getSavedPlayer() {
+    const {index, position, date, queue} = await this.apiManager.invokeApi('plumaMusic.getPlayer', {});
+    return {index, position, date, queue: this.saveTracks(queue)};
+  }
+
+  public savePlayer(queue: MusicId[], index: number, position: number) {
+    return this.apiManager.invokeApi('plumaMusic.savePlayer', {queue, index, position: Math.max(0, Math.floor(position))});
+  }
+
+  // * the lists moved here from other services; the server does it, with no tab open too
+  private saveTransfers(transfers: PlumaMusicTransfer[]) {
+    transfers.forEach(({playlist}) => playlist && this.saveCover(playlist));
+    return transfers;
+  }
+
+  public async startTransfer(from: {link: string} | {file: InputFile}) {
+    const transfers = await this.apiManager.invokeApi('plumaMusic.startTransfer', from);
+    this.onLibraryChange();
+    return this.saveTransfers(transfers);
+  }
+
+  public async getTransfers() {
+    return this.saveTransfers(await this.apiManager.invokeApi('plumaMusic.getTransfers', {}));
+  }
+
+  public getTransferMissing(id: PlumaMusicTransfer['id']) {
+    return this.apiManager.invokeApi('plumaMusic.getTransferMissing', {id});
+  }
+
+  public deleteTransfer(id: PlumaMusicTransfer['id']) {
+    return this.apiManager.invokeApi('plumaMusic.deleteTransfer', {id});
+  }
+
+  // * the sign-in to another service, which gives the server the whole library once
+  public getSignInServices() {
+    return this.apiManager.invokeApi('plumaMusic.getSignInServices', {});
+  }
+
+  public startSignIn(service: string) {
+    return this.apiManager.invokeApi('plumaMusic.startSignIn', {service});
+  }
+
+  public finishSignIn(id: string, ticket: string) {
+    return this.apiManager.invokeApi('plumaMusic.finishSignIn', {id, ticket});
+  }
+
+  public getSignIn(id: string) {
+    return this.apiManager.invokeApi('plumaMusic.getSignIn', {id});
+  }
+
   /**
    * The document of a track to play. Its reference is of a few hours and of this user; the context
    * lets the references storage ask for the track anew when the server says it has expired.
@@ -375,6 +458,7 @@ export default class AppPlumaMusicManager extends AppManager {
       userId: () => this.appUsersManager.getSelf().id,
       storage: new CacheStorageController('plumaMusic'),
       getTrackFile: (id) => this.getTrackFile(id),
+      getLyrics: (id) => this.requestLyrics(id),
       download: (doc) => this.apiFileManager.downloadMedia({media: doc}),
       uncache: (doc) => {
         const {fileName} = getDownloadMediaDetails({media: doc});
@@ -407,6 +491,14 @@ export default class AppPlumaMusicManager extends AppManager {
 
   public removeDownloads(ids: MusicId[]) {
     return this.kept.remove(ids);
+  }
+
+  public getDownloadedListState(list: DownloadedPart) {
+    return this.kept.getListState(list);
+  }
+
+  public stopDownloadedList(list: DownloadedPart) {
+    return this.kept.stopList(list);
   }
 
   public removeDownloadedList(list: DownloadedPart) {

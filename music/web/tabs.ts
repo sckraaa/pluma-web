@@ -59,6 +59,12 @@ export const AppPlumaMusicDownloadsTab = scaffoldSolidJSTab({
   getComponentModule: () => import('@components/plumaMusic/downloadsView')
 });
 
+/** Moving playlists and liked tracks here from another service */
+export const AppPlumaMusicTransferTab = scaffoldSolidJSTab({
+  title: 'Pluma.Music.Transfer',
+  getComponentModule: () => import('@components/plumaMusic/transfer')
+});
+
 /** Who sees what the user listens to */
 export const AppPlumaMusicPrivacyTab = scaffoldSolidJSTabEventable({
   title: 'Pluma.Music.ListeningPrivacy',
@@ -69,6 +75,6 @@ export const LIBRARY_TITLES = {
   playlists: 'Pluma.Music.Playlists',
   artists: 'Pluma.Music.Artists',
   albums: 'Pluma.Music.Albums',
-  tracks: 'Pluma.Music.Tracks',
-  history: 'Pluma.Music.History'
+  tracks: 'Pluma.Music.Liked',
+  history: 'Pluma.Music.Home.Recent'
 } as const;

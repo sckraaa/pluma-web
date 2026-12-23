@@ -684,3 +684,155 @@
     line-height: 2.5rem;
   }
 }
+
+// --- Five seconds back or on ---
+
+.artwork {
+  position: relative;
+  overflow: hidden;
+}
+
+.flash {
+  position: absolute;
+  inset: 0 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44%;
+  overflow: hidden;
+  border-radius: 100% 0 0 100% / 50% 0 0 50% !important;
+  color: #fff;
+  background-color: rgba(0, 0, 0, .34);
+  pointer-events: none;
+}
+
+.flashBack {
+  inset: 0 auto 0 0;
+  border-radius: 0 100% 100% 0 / 0 50% 50% 0 !important;
+}
+
+.flashWave {
+  position: absolute;
+  top: 50%;
+  left: 60%;
+  width: 200%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background-color: rgba(255, 255, 255, .3);
+  transform: translate(-50%, -50%) scale(0);
+}
+
+.flashBack .flashWave {
+  left: 40%;
+}
+
+.flashText {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: .375rem;
+  font-size: 1.125rem;
+  font-weight: var(--font-weight-bold);
+  font-variant-numeric: tabular-nums;
+}
+
+.flashArrows {
+  display: flex;
+  gap: .125rem;
+
+  i {
+    border: .4375rem solid transparent;
+    border-inline: .6875rem solid #fff;
+    border-inline-end: 0;
+    opacity: .35;
+  }
+}
+
+.flashBack .flashArrows {
+  transform: scaleX(-1);
+}
+
+:global(body:not(.animation-level-0)) {
+  .flash {
+    animation: flash-in .15s;
+  }
+
+  .flashWave {
+    animation: flash-wave .5s ease-out;
+  }
+
+  .flashArrows i {
+    animation: flash-arrow .6s infinite;
+
+    &:nth-child(2) {
+      animation-delay: .12s;
+    }
+
+    &:nth-child(3) {
+      animation-delay: .24s;
+    }
+  }
+}
+
+@keyframes flash-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes flash-wave {
+  to {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes flash-arrow {
+  40% {
+    opacity: 1;
+  }
+}
+
+// --- The clip in the place of the cover ---
+
+.art {
+  position: relative;
+}
+
+.artworkHidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.clip {
+  position: absolute;
+  inset: 0;
+  // as wide as the room, or as high
+  width: min(100cqw - 3.5rem, (100cqh - 2rem) * var(--aspect));
+  height: auto;
+  aspect-ratio: var(--aspect);
+  margin: auto;
+  border-radius: 1rem;
+  background-color: #000;
+  box-shadow: 0 1rem 2rem rgba(0, 0, 0, .3);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.clipShown {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+:global(body.animation-level-2) .clip {
+  transition: opacity .3s;
+}
+
+.controls {
+  flex: 0 0 auto;
+}
+
+.controlsHidden {
+  visibility: hidden;
+}
