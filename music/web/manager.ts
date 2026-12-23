@@ -1,10 +1,12 @@
 import type {
   Document,
+  InputFile,
   InputPlumaMusicItem,
   InputPlumaMusicPlaylist,
   PlumaMusicChart,
   PlumaMusicFilter,
   PlumaMusicItems,
+  PlumaMusicTransfer,
   PlumaUserListening
 } from '@layer';
 import {AppManager} from '@appManagers/manager';
@@ -225,6 +227,16 @@ export default class AppPlumaMusicManager extends AppManager {
     return this.apiManager.invokeApi('plumaMusic.getSuggestions', {q});
   }
 
+  /** What the search offers while it is typed: things of the catalog, with their covers */
+  public async getHints(q: string) {
+    const items = await this.apiManager.invokeApi('plumaMusic.getHints', {q});
+    if(items._ !== 'plumaMusic.items') {
+      throw new Error('plumaMusic.getHints: not modified, with no hash sent');
+    }
+
+    return this.saveItems(items);
+  }
+
   public async getAlbum(id: MusicId) {
     const {album, tracks} = await this.apiManager.invokeApi('plumaMusic.getAlbum', {id});
     return {album: this.saveAlbums([album])[0], tracks: this.saveTracks(tracks)};
@@ -305,6 +317,16 @@ export default class AppPlumaMusicManager extends AppManager {
     return this.savePlaylists([edited])[0];
   }
 
+  /** The user's own cover of a playlist; without a file the drawn one is back */
+  public async setPlaylistCover(playlist: Playlist, file?: InputFile) {
+    const edited = await this.apiManager.invokeApi('plumaMusic.setPlaylistCover', {
+      playlist: this.getInputPlaylist(playlist),
+      file
+    });
+    this.onLibraryChange();
+    return this.savePlaylists([edited])[0];
+  }
+
   public async deletePlaylist(playlist: Playlist) {
     await this.apiManager.invokeApi('plumaMusic.deletePlaylist', {playlist: this.getInputPlaylist(playlist)});
     this.onLibraryChange();
@@ -345,6 +367,57 @@ export default class AppPlumaMusicManager extends AppManager {
   public async clearHistory() {
     await this.apiManager.invokeApi('plumaMusic.clearHistory', {});
     this.onLibraryChange();
+  }
+
+  // * where the user stopped, for the next start of any of their devices
+  public async getSavedPlayer() {
+    const {index, position, date, queue} = await this.apiManager.invokeApi('plumaMusic.getPlayer', {});
+    return {index, position, date, queue: this.saveTracks(queue)};
+  }
+
+  public savePlayer(queue: MusicId[], index: number, position: number) {
+    return this.apiManager.invokeApi('plumaMusic.savePlayer', {queue, index, position: Math.max(0, Math.floor(position))});
+  }
+
+  // * the lists moved here from other services; the server does it, with no tab open too
+  private saveTransfers(transfers: PlumaMusicTransfer[]) {
+    transfers.forEach(({playlist}) => playlist && this.saveCover(playlist));
+    return transfers;
+  }
+
+  public async startTransfer(from: {link: string} | {file: InputFile}) {
+    const transfers = await this.apiManager.invokeApi('plumaMusic.startTransfer', from);
+    this.onLibraryChange();
+    return this.saveTransfers(transfers);
+  }
+
+  public async getTransfers() {
+    return this.saveTransfers(await this.apiManager.invokeApi('plumaMusic.getTransfers', {}));
+  }
+
+  public getTransferMissing(id: PlumaMusicTransfer['id']) {
+    return this.apiManager.invokeApi('plumaMusic.getTransferMissing', {id});
+  }
+
+  public deleteTransfer(id: PlumaMusicTransfer['id']) {
+    return this.apiManager.invokeApi('plumaMusic.deleteTransfer', {id});
+  }
+
+  // * the sign-in to another service, which gives the server the whole library once
+  public getSignInServices() {
+    return this.apiManager.invokeApi('plumaMusic.getSignInServices', {});
+  }
+
+  public startSignIn(service: string) {
+    return this.apiManager.invokeApi('plumaMusic.startSignIn', {service});
+  }
+
+  public finishSignIn(id: string, ticket: string) {
+    return this.apiManager.invokeApi('plumaMusic.finishSignIn', {id, ticket});
+  }
+
+  public getSignIn(id: string) {
+    return this.apiManager.invokeApi('plumaMusic.getSignIn', {id});
   }
 
   /**
