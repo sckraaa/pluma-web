@@ -131,10 +131,9 @@ function createHints(query: () => string) {
     const warn = (err: unknown): undefined => {
       log.warn('no hints', err);
     };
-    const manager = rootScope.managers.appPlumaMusicManager;
     const [queries, items] = await Promise.all([
-      manager.getSuggestions(q).catch(warn),
-      manager.getHints(q).catch(warn)
+      rootScope.managers.appPlumaMusicManager.getSuggestions(q).catch(warn),
+      rootScope.managers.appPlumaMusicManager.getHints(q).catch(warn)
     ]);
     if(wanted !== turn) return;
     setHints({
@@ -149,22 +148,28 @@ function createHints(query: () => string) {
 
 function HintRows(props: {hints: Hints, onChoose: (query: string) => void, onUse: () => void}) {
   return (
-    <div class={styles.queries}>
-      <For each={props.hints.queries}>{(query) => <QueryRow icon="search" text={query} onClick={() => props.onChoose(query)} />}</For>
-      <For each={props.hints.artists}>{(artist) => <ArtistRow artist={artist} onClick={props.onUse} />}</For>
-      <For each={props.hints.tracks}>{(track, index) => (
-        <EntityRow
-          title={track.title}
-          subtitle={<>{i18n('Pluma.Music.Song')}{' · '}<span dir="auto">{track.performer}</span></>}
-          photo={track.cover}
-          colors={getColorsOf(track.album_id ?? track.id)}
-          onClick={() => {
-            props.onUse();
-            player.play(props.hints.tracks, index());
-          }}
-        />
-      )}</For>
-    </div>
+    <>
+      <Show when={props.hints.queries.length}>
+        <div class={styles.queries}>
+          <For each={props.hints.queries}>{(query) => <QueryRow icon="search" text={query} onClick={() => props.onChoose(query)} />}</For>
+        </div>
+      </Show>
+      <div class={styles.hints}>
+        <For each={props.hints.artists}>{(artist) => <ArtistRow artist={artist} onClick={props.onUse} />}</For>
+        <For each={props.hints.tracks}>{(track, index) => (
+          <EntityRow
+            title={track.title}
+            subtitle={<>{i18n('Pluma.Music.Song')}{' · '}<span dir="auto">{track.performer}</span></>}
+            photo={track.cover}
+            colors={getColorsOf(track.album_id ?? track.id)}
+            onClick={() => {
+              props.onUse();
+              player.play(props.hints.tracks, index());
+            }}
+          />
+        )}</For>
+      </div>
+    </>
   );
 }
 

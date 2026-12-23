@@ -1091,7 +1091,7 @@ class UpstreamTest(unittest.TestCase):
         self.assertFalse(list((tree.root / "public/changelogs").glob(f"*_{c.version}.md")))
         # What Settings hides while Premium cannot be bought is not in its search.
         for key in patch.SETTINGS_SEARCH_SALE_ROWS:
-            self.assertIn(f"  'AppSettingsTab:{key}',\n", tree.read(patch.SETTINGS_SEARCH_OPENERS))
+            self.assertIn(f"  'AppSettingsTab:{key}'", tree.read(patch.SETTINGS_SEARCH_OPENERS))
         self.assertIn("!SALE_ENTRIES.has(entry.id)", tree.read(patch.SETTINGS_SEARCH_REGISTRY))
         # Gifts have no entry.
         self.assertNotIn("id: 'gifts'", tree.read("src/components/popups/myQrCode.tsx"))

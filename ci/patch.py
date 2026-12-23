@@ -2279,7 +2279,7 @@ def help_section(tree):
         tree.replace(SETTINGS_SEARCH,
                      f"    {{id: 'AppSettingsTab:{key}', sectionId: 'AppSettingsTab', kind: 'row', titleLangKey: '{key}'}},\n",
                      "")
-    sale_rows = "".join(f"  'AppSettingsTab:{key}',\n" for key in SETTINGS_SEARCH_SALE_ROWS)
+    sale_rows = ",\n".join(f"  'AppSettingsTab:{key}'" for key in SETTINGS_SEARCH_SALE_ROWS) + "\n"
     wallet_entries = "export const WALLET_ENTRIES = new Set([\n  'AppSettingsTab:WalletAttachMoney'\n]);\n"
     tree.replace(SETTINGS_SEARCH_OPENERS, wallet_entries,
                  wallet_entries + "\n"
@@ -2298,7 +2298,7 @@ def verify_help_section(sources):
             if s in sources[rel]:
                 raise PatchError(f"{rel}: {s!r} is still there; Settings has no help section")
     for key in SETTINGS_SEARCH_SALE_ROWS:
-        if f"  'AppSettingsTab:{key}',\n" not in sources[SETTINGS_SEARCH_OPENERS]:
+        if f"  'AppSettingsTab:{key}'" not in sources[SETTINGS_SEARCH_OPENERS]:
             raise PatchError(f"{SETTINGS_SEARCH_OPENERS}: the search still lists {key!r}, which Settings hides")
     if "!SALE_ENTRIES.has(entry.id)" not in sources[SETTINGS_SEARCH_REGISTRY]:
         raise PatchError(f"{SETTINGS_SEARCH_REGISTRY}: the search does not drop the rows of the sale")
