@@ -21,12 +21,13 @@ import {isSaved, libraryVersion, toggleSaved} from '@components/plumaMusic/libra
 import {createPaged, Page} from '@components/plumaMusic/loading';
 import {getTracksMenu, startPlaylistRadio, startRadio} from '@components/plumaMusic/menus';
 import {getColorsOf} from '@components/plumaMusic/palette';
-import {showEditPlaylist} from '@components/plumaMusic/playlistPopups';
+import {choosePlaylistCover, resetPlaylistCover, showEditPlaylist} from '@components/plumaMusic/playlistPopups';
 import {TrackHead, TrackRow} from '@components/plumaMusic/rows';
 import {LoadError, Loading, MusicScreen, Placeholder, TAB_INDEX, useMusicNavigation} from '@components/plumaMusic/screen';
 import {shareMusic} from '@components/plumaMusic/share';
 import type {AlbumStub, AppPlumaMusicCollectionTab, ArtistStub} from '@components/plumaMusic/tabs';
 import type {Album, MusicId, Playlist, Track} from '@components/plumaMusic/types';
+import {SkeletonRows} from '@components/plumaMusic/skeleton';
 import styles from '@components/plumaMusic/music.module.scss';
 
 const log = logger('PLUMA-MUSIC-COLLECTION');
@@ -164,6 +165,16 @@ export default function CollectionPage() {
         text: 'Pluma.Music.EditPlaylist',
         onClick: () => showEditPlaylist(playlist()),
         verify: isOwn
+      }, {
+        icon: 'image',
+        text: 'Pluma.Music.ChooseCover',
+        onClick: () => choosePlaylistCover(playlist(), setPlaylist),
+        verify: isOwn
+      }, {
+        icon: 'colorize',
+        text: 'Pluma.Music.AutomaticCover',
+        onClick: () => resetPlaylistCover(playlist(), setPlaylist),
+        verify: () => isOwn() && !!playlist().pFlags.own_cover
       }, {
         icon: 'menu',
         text: 'Pluma.Music.ChangeOrder',
@@ -307,7 +318,7 @@ export default function CollectionPage() {
         />
       )}</For>
       <Show when={!list.error()} fallback={<LoadError error={list.error()} onRetry={list.retry} />}>
-        <Show when={list.loaded() && !list.hasMore()} fallback={<Loading />}>
+        <Show when={list.loaded() && !list.hasMore()} fallback={list.items().length ? <Loading /> : <SkeletonRows />}>
           <Show when={!list.items().length}>
             <Placeholder
               icon="note"

@@ -6,12 +6,14 @@ import {i18n} from '@lib/langPack';
 import {logger} from '@lib/logger';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import rootScope from '@lib/rootScope';
-import {AlbumCard, PlaylistCard, ShelfTitle} from '@components/plumaMusic/cards';
+import {AlbumCard, OwnCard, PlaylistCard, ShelfTitle} from '@components/plumaMusic/cards';
 import {PlayButtons} from '@components/plumaMusic/controls';
 import {downloadOf, downloadsVersion} from '@components/plumaMusic/downloaded';
 import {createLoad} from '@components/plumaMusic/loading';
 import {TrackHead, TrackRow} from '@components/plumaMusic/rows';
-import {LoadError, Loading, MusicScreen, Placeholder, TAB_INDEX} from '@components/plumaMusic/screen';
+import OwnCover from '@components/plumaMusic/ownCover';
+import {LoadError, MusicScreen, Placeholder, TAB_INDEX, useMusicNavigation} from '@components/plumaMusic/screen';
+import {SkeletonRows} from '@components/plumaMusic/skeleton';
 import styles from '@components/plumaMusic/music.module.scss';
 
 const log = logger('PLUMA-MUSIC-DOWNLOADS-VIEW');
@@ -39,6 +41,7 @@ export async function removeAllDownloads() {
 
 /** The music kept in this browser: what is on its way, the lists and the tracks. It needs no network */
 export default function Downloads() {
+  const navigation = useMusicNavigation();
   const kept = createLoad(() => bindManagersToSession(rootScope.managers).appPlumaMusicManager.getDownloads());
   createEffect(on(downloadsVersion, () => kept.reload(), {defer: true}));
   const byState = (isDone: boolean) => createMemo(() => {
@@ -50,17 +53,24 @@ export default function Downloads() {
     <MusicScreen titled>
       <Show
         when={kept.data()}
-        fallback={<Show when={kept.error()} fallback={<Loading />}><LoadError error={kept.error()} onRetry={kept.reload} /></Show>}
+        fallback={<Show when={kept.error()} fallback={<SkeletonRows />}><LoadError error={kept.error()} onRetry={kept.reload} /></Show>}
       >
-        <div class={styles.downloadsAbout}>
-          <Show when={kept.data().size}>{formatBytes(kept.data().size)}{' · '}</Show>
-          {i18n('Pluma.Music.SavedInBrowser')}
-        </div>
         <Show
           when={kept.data().tracks.length}
           fallback={<Placeholder icon="download" title="Pluma.Music.Empty" text="Pluma.Music.DownloadsEmptyText" />}
         >
-          <Show when={done().length}><PlayButtons tracks={done()} /></Show>
+          <div class={styles.head}>
+            <OwnCover name="downloads" class={styles.headCover} />
+            <div class={styles.headInfo}>
+              <h1 class={styles.headTitle}>{i18n('Pluma.Music.Downloaded')}</h1>
+              <div class={styles.headDetail}>
+                {i18n('Pluma.Music.Tracks')}{': '}{done().length}
+                <Show when={kept.data().size}>{' · '}{formatBytes(kept.data().size, 1)}</Show>
+              </div>
+              <div class={styles.headAbout}>{i18n('Pluma.Music.SavedInBrowser')}</div>
+              <Show when={done().length}><PlayButtons tracks={done()} /></Show>
+            </div>
+          </div>
           <Show when={loading().length}>
             <ShelfTitle title="Pluma.Music.Downloading" />
             <TrackHead />
@@ -68,10 +78,13 @@ export default function Downloads() {
           </Show>
           <Show when={kept.data().lists.length}>
             <div class={styles.grid}>
-              <For each={kept.data().lists}>{(list, index) => list.kind === 'album' ?
-                <AlbumCard album={list.item} place={index()} wide /> :
-                <PlaylistCard playlist={list.item} place={index()} wide />
-              }</For>
+              <For each={kept.data().lists}>{(list, index) => {
+                switch(list.kind) {
+                  case 'album': return <AlbumCard album={list.item} place={index()} wide />;
+                  case 'playlist': return <PlaylistCard playlist={list.item} place={index()} wide />;
+                  case 'liked': return <OwnCard name="liked" title="Pluma.Music.Liked" onClick={() => navigation.openLibrary('tracks')} />;
+                }
+              }}</For>
             </div>
           </Show>
           <Show when={done().length}>

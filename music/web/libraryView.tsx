@@ -2,23 +2,22 @@ import {createEffect, For, on, Show} from 'solid-js';
 import Row from '@components/rowTsx';
 import {i18n} from '@lib/langPack';
 import rootScope from '@lib/rootScope';
-import {AlbumCard, PlaylistCard, ShelfTitle} from '@components/plumaMusic/cards';
+import {AlbumCard, OwnCard, PlaylistCard, ShelfTitle} from '@components/plumaMusic/cards';
 import {libraryVersion} from '@components/plumaMusic/library';
 import {createLoad} from '@components/plumaMusic/loading';
-import {LoadError, Loading, Placeholder, TextButton, useMusicNavigation} from '@components/plumaMusic/screen';
+import {LoadError, Placeholder, TextButton, useMusicNavigation} from '@components/plumaMusic/screen';
 import {LIBRARY_TITLES, LibraryPart} from '@components/plumaMusic/tabs';
 import type {MusicItems} from '@components/plumaMusic/types';
+import {SkeletonShelves} from '@components/plumaMusic/skeleton';
 import styles from '@components/plumaMusic/music.module.scss';
 
 const PARTS: [LibraryPart, Icon][] = [
   ['playlists', 'list_bulleted'],
   ['artists', 'user'],
-  ['albums', 'data'],
-  ['tracks', 'note'],
-  ['history', 'recent']
+  ['albums', 'data']
 ];
 
-/** The library: its lists, then what was added last */
+/** The library: its lists, the playlists of the section's own, then what was added last */
 export default function Library(props: {onSearch: () => void}) {
   const navigation = useMusicNavigation();
   const added = createLoad<MusicItems>(() => rootScope.managers.appPlumaMusicManager.getLibrary('all'));
@@ -38,15 +37,22 @@ export default function Library(props: {onSearch: () => void}) {
             <Row.Title class={styles.partTitle}>{i18n(LIBRARY_TITLES[part])}</Row.Title>
           </Row>
         )}</For>
-        <Row class={styles.part} clickable={() => navigation.openDownloads()}>
+      </div>
+      <div class={styles.own}>
+        <OwnCard name="liked" title="Pluma.Music.Liked" onClick={() => navigation.openLibrary('tracks')} />
+        <OwnCard name="recent" title="Pluma.Music.Home.Recent" onClick={() => navigation.openLibrary('history')} />
+        <OwnCard name="downloads" title="Pluma.Music.Downloaded" onClick={() => navigation.openDownloads()} />
+      </div>
+      <div class={styles.parts}>
+        <Row class={styles.part} clickable={() => navigation.openTransfer()}>
           <Row.Icon icon="download" noBackground class={styles.partIcon} />
-          <Row.Title class={styles.partTitle}>{i18n('Pluma.Music.Downloaded')}</Row.Title>
+          <Row.Title class={styles.partTitle}>{i18n('Pluma.Music.TransferFrom')}</Row.Title>
         </Row>
       </div>
       <Show
         when={added.data()}
         fallback={
-          <Show when={added.error()} fallback={<Loading />}>
+          <Show when={added.error()} fallback={<SkeletonShelves />}>
             <LoadError error={added.error()} onRetry={added.reload} />
           </Show>
         }

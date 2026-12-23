@@ -23,6 +23,7 @@ import type {
   DownloadedPart,
   LibraryIds,
   Listening,
+  Lyrics,
   MusicFilter,
   MusicId,
   MusicItems,
@@ -82,6 +83,11 @@ export default class AppPlumaMusicManager extends AppManager {
         this.rootScope.dispatchEvent('pluma_music_listening', this.toListening(listening));
       }
     });
+  }
+
+  /** The server moves tracks here by itself and tells of it only when asked (getTransfers) */
+  public libraryChanged() {
+    this.onLibraryChange();
   }
 
   private onLibraryChange() {
@@ -217,7 +223,11 @@ export default class AppPlumaMusicManager extends AppManager {
   }
 
   /** The words of a track; with times, each line has its own */
-  public async getLyrics(id: MusicId) {
+  public getLyrics(id: MusicId) {
+    return this.kept.getLyrics(id);
+  }
+
+  private async requestLyrics(id: MusicId): Promise<Lyrics> {
     const {pFlags, lines} = await this.apiManager.invokeApi('plumaMusic.getLyrics', {track_id: id});
     const synced = !!pFlags.synced && lines.every(({time_ms}) => time_ms !== undefined);
     return {synced, lines: lines.map(({time_ms, text}) => ({time: time_ms && time_ms / 1000, text}))};
@@ -448,6 +458,7 @@ export default class AppPlumaMusicManager extends AppManager {
       userId: () => this.appUsersManager.getSelf().id,
       storage: new CacheStorageController('plumaMusic'),
       getTrackFile: (id) => this.getTrackFile(id),
+      getLyrics: (id) => this.requestLyrics(id),
       download: (doc) => this.apiFileManager.downloadMedia({media: doc}),
       uncache: (doc) => {
         const {fileName} = getDownloadMediaDetails({media: doc});
@@ -480,6 +491,14 @@ export default class AppPlumaMusicManager extends AppManager {
 
   public removeDownloads(ids: MusicId[]) {
     return this.kept.remove(ids);
+  }
+
+  public getDownloadedListState(list: DownloadedPart) {
+    return this.kept.getListState(list);
+  }
+
+  public stopDownloadedList(list: DownloadedPart) {
+    return this.kept.stopList(list);
   }
 
   public removeDownloadedList(list: DownloadedPart) {

@@ -9,6 +9,7 @@ import classNames from '@helpers/string/classNames';
 import {i18n, LangPackKey} from '@lib/langPack';
 import {getLoadErrorKey} from '@components/plumaMusic/errors';
 import {useLibraryIds} from '@components/plumaMusic/library';
+import {restorePlace} from '@components/plumaMusic/player';
 import PlayerBar from '@components/plumaMusic/playerBar';
 import {appendProfile} from '@components/plumaMusic/profile';
 import {addPage, closeOverMusic, removePage, restoreScroll, topPage} from '@components/plumaMusic/shell';
@@ -19,6 +20,7 @@ import {
   AppPlumaMusicCollectionTab,
   AppPlumaMusicDownloadsTab,
   AppPlumaMusicLibraryTab,
+  AppPlumaMusicTransferTab,
   ArtistPartPayload,
   ArtistStub,
   Collection,
@@ -43,6 +45,8 @@ export function MusicScreen(props: ParentProps<{
   const lazyLoadQueue = new LazyLoadQueue();
   onCleanup(() => lazyLoadQueue.clear());
   useLibraryIds();
+
+  restorePlace();
 
   tab.container.classList.add(styles.tab);
   tab.container.classList.toggle(styles.titled, !!props.titled);
@@ -87,6 +91,9 @@ export function useMusicNavigation() {
     },
     openDownloads: () => {
       open(() => slider.createTab(AppPlumaMusicDownloadsTab).open());
+    },
+    openTransfer: () => {
+      open(() => slider.createTab(AppPlumaMusicTransferTab).open());
     },
     openLibrary: (part: LibraryPart) => {
       open(() => slider.createTab(AppPlumaMusicLibraryTab).open(part));

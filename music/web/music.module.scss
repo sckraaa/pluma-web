@@ -662,8 +662,84 @@ $bar-height: 3.5rem;
   color: rgba(0, 0, 0, .8) !important;
 }
 
-.favoriteCover {
-  background: linear-gradient(135deg, #6fa4ff, #8b6bff);
+.own {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 11.25rem));
+  gap: .75rem;
+  padding: 1.25rem $margin .5rem;
+}
+
+.ownCover .coverIcon {
+  font-size: 2.75rem;
+}
+
+// --- Moving from another service ---
+
+.transfer {
+  padding-bottom: 1rem;
+}
+
+.note {
+  margin: .25rem $margin 1rem;
+  font-size: var(--font-size-14);
+  line-height: 1.25rem;
+  color: var(--secondary-text-color);
+}
+
+.transferLink {
+  display: flex;
+  flex-direction: column;
+  gap: .75rem;
+  max-width: 30rem;
+  padding: .25rem $margin 1rem;
+
+  > * {
+    margin: 0 !important;
+  }
+}
+
+.transferStart {
+  position: relative;
+}
+
+.transferState {
+  font-variant-numeric: tabular-nums;
+}
+
+.transferLine {
+  display: block;
+  width: 100%;
+  height: .25rem;
+  margin-top: .25rem;
+  overflow: hidden;
+  border: 0;
+  border-radius: .125rem;
+  appearance: none;
+  background-color: var(--light-primary-color);
+
+  &::-webkit-progress-bar {
+    background-color: var(--light-primary-color);
+  }
+
+  &::-webkit-progress-value {
+    border-radius: .125rem;
+    background-color: var(--primary-color);
+    transition: width .3s;
+  }
+
+  &::-moz-progress-bar {
+    background-color: var(--primary-color);
+  }
+}
+
+.missing {
+  padding: .75rem 1.25rem;
+  overflow-wrap: anywhere;
+  user-select: text;
+
+  & + & {
+    border-top: 1px solid var(--border-color);
+  }
 }
 
 .newCover {
@@ -854,11 +930,16 @@ $bar-height: 3.5rem;
   color: var(--primary-color);
 }
 
-.downloadsAbout {
-  padding: .5rem 1rem 0;
-  font-size: var(--font-size-14);
-  line-height: 1.25rem;
-  color: var(--secondary-text-color);
+.toastButton {
+  margin-inline-start: 1rem;
+  padding: 0;
+  font-weight: var(--font-weight-bold);
+  color: var(--toast-link-color, #8ab8ff);
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+  }
 }
 
 .danger {
@@ -1762,12 +1843,6 @@ $bar-height: 3.5rem;
     grid-template-columns: repeat(auto-fit, minmax(max(10.5rem, 30%), 1fr));
     gap: .75rem;
     padding: 0 $margin .5rem;
-  }
-
-  @container (min-width: 72rem) {
-    .parts {
-      grid-template-columns: repeat(6, 1fr);
-    }
   }
 
   .part {

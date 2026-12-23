@@ -1,4 +1,4 @@
-import {createEffect, createMemo, createSignal, For, on, onCleanup, Show} from 'solid-js';
+import {createEffect, createMemo, createSignal, For, on, onCleanup, Show, untrack} from 'solid-js';
 import {IconTsx} from '@components/iconTsx';
 import liteMode from '@helpers/liteMode';
 import classNames from '@helpers/string/classNames';
@@ -11,18 +11,20 @@ import {lineAt, LyricsLine} from '@components/plumaMusic/lyrics';
 import player from '@components/plumaMusic/player';
 import {LoadError, Loading, TAB_INDEX} from '@components/plumaMusic/screen';
 import {createPlayerTime} from '@components/plumaMusic/time';
-import type {Track} from '@components/plumaMusic/types';
+import type {Lyrics as Words, Track} from '@components/plumaMusic/types';
 import styles from '@components/plumaMusic/player.module.scss';
 
 /** How long the text stays where the user has scrolled it before it follows the music again */
 const HANDS_OFF = 4000;
 /** A line lights up a little before it is sung, as one reads ahead */
 const AHEAD = .25;
+/** Seconds from a pressed line within which the music is at it */
+const PRESSED = 2;
 
 /** The words of a track: with their times they go along with the music, and a press on a line rewinds to it */
 export default function Lyrics(props: {track: Track}) {
   const {appPlumaMusicManager} = bindManagersToSession(rootScope.managers);
-  const lyrics = createLoad<{synced: boolean, lines: LyricsLine[]}>(() => {
+  const lyrics = createLoad<Words>(() => {
     return isFileTrack(props.track) ? Promise.resolve({synced: false, lines: []}) : appPlumaMusicManager.getLyrics(props.track.id);
   });
 
@@ -55,7 +57,13 @@ function Synced(props: {lines: LyricsLine[]}) {
   let container!: HTMLDivElement;
   const elements: HTMLElement[] = [];
   const time = createPlayerTime();
-  const current = createMemo(() => lineAt(props.lines, time() + AHEAD));
+  // * a line that was pressed is the one at once: its moment comes when the sound of it has loaded
+  const [pressed, setPressed] = createSignal<number>();
+  const current = createMemo(() => pressed() ?? lineAt(props.lines, time() + AHEAD));
+  createEffect(on(time, (time) => {
+    const line = props.lines[untrack(pressed)];
+    if(line && Math.abs(time - line.time) < PRESSED) setPressed(undefined);
+  }));
   const [free, setFree] = createSignal(false);
 
   let timer: number;
@@ -91,6 +99,7 @@ function Synced(props: {lines: LyricsLine[]}) {
           onClick={() => {
             clearTimeout(timer);
             setFree(false);
+            setPressed(index());
             player.seek(line.time);
             player.resume();
           }}

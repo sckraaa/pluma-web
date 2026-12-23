@@ -11,6 +11,7 @@ import Cover from '@components/plumaMusic/cover';
 import {getColorsOf} from '@components/plumaMusic/palette';
 import {isFileTrack} from '@components/plumaMusic/chatQueue';
 import openPlayer, {shareCurrent} from '@components/plumaMusic/fullPlayer';
+import Marquee from '@components/plumaMusic/marquee';
 import player, {closePlayer} from '@components/plumaMusic/player';
 import {TAB_INDEX} from '@components/plumaMusic/screen';
 import Slider from '@components/plumaMusic/slider';
@@ -53,12 +54,10 @@ export default function PlayerBar() {
         <Cover photo={player.current.cover} colors={getColorsOf(player.current.id)} size={56} class={styles.barCover} />
         <div class={styles.barTrack}>
           <div class={styles.barText}>
-            <div class={styles.barTitle} dir="auto">{player.current.title}</div>
+            <Marquee class={styles.barTitle} text={player.current.title} />
             <div class={classNames(styles.barSubtitle, state.status === 'failed' && styles.barFailed)} dir="auto" aria-live="polite">
-              <Show when={state.status !== 'preparing'} fallback={i18n('Pluma.Music.Preparing')}>
-                <Show when={state.status !== 'failed'} fallback={i18n('Pluma.Music.PlayFailed')}>
-                  {player.current.performer}
-                </Show>
+              <Show when={state.status !== 'failed'} fallback={i18n('Pluma.Music.PlayFailed')}>
+                {player.current.performer}
               </Show>
             </div>
           </div>

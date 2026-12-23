@@ -14,9 +14,10 @@ import {startArtistRadio} from '@components/plumaMusic/menus';
 import {getColorsAt, getColorsOf} from '@components/plumaMusic/palette';
 import player from '@components/plumaMusic/player';
 import {TrackHead, TrackRow} from '@components/plumaMusic/rows';
-import {LoadError, Loading, MusicScreen, TAB_INDEX, useMusicNavigation} from '@components/plumaMusic/screen';
+import {LoadError, MusicScreen, TAB_INDEX, useMusicNavigation} from '@components/plumaMusic/screen';
 import type {AppPlumaMusicArtistPartTab, AppPlumaMusicArtistTab} from '@components/plumaMusic/tabs';
 import type {Artist} from '@components/plumaMusic/types';
+import {SkeletonShelves} from '@components/plumaMusic/skeleton';
 import styles from '@components/plumaMusic/music.module.scss';
 
 const HERO = 400;
@@ -77,7 +78,7 @@ export default function ArtistPage() {
       <Show
         when={page.data()}
         fallback={
-          <Show when={page.error()} fallback={<Loading />}>
+          <Show when={page.error()} fallback={<SkeletonShelves />}>
             <LoadError error={page.error()} onRetry={page.reload} />
           </Show>
         }

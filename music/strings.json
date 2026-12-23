@@ -2354,6 +2354,48 @@
     },
     {
       "keys": {
+        "android": "PlumaMusicDownloadAll",
+        "ios": "Pluma.Music.DownloadAll",
+        "macos": "Pluma.Music.DownloadAll",
+        "tdesktop": "lng_pluma_music_download_all",
+        "webk": "Pluma.Music.DownloadAll"
+      },
+      "text": {
+        "en": "Download all",
+        "ar": "تنزيل الكل",
+        "de": "Alles laden",
+        "es": "Descargar todo",
+        "it": "Scarica tutto",
+        "ko": "모두 다운로드",
+        "nl": "Alles downloaden",
+        "pt-br": "Baixar tudo",
+        "ru": "Скачать всё",
+        "uk": "Завантажити все"
+      }
+    },
+    {
+      "keys": {
+        "android": "PlumaMusicDownloadAllText",
+        "ios": "Pluma.Music.DownloadAllText",
+        "macos": "Pluma.Music.DownloadAllText",
+        "tdesktop": "lng_pluma_music_download_all_text",
+        "webk": "Pluma.Music.DownloadAllText"
+      },
+      "text": {
+        "en": "Tracks are downloaded one after another while Pluma is open. A long list takes hours. You can stop at any time: what has been downloaded stays.",
+        "ar": "تُنزَّل المقاطع واحدًا تلو الآخر ما دام Pluma مفتوحًا. القائمة الطويلة تستغرق ساعات. يمكنك التوقف في أي وقت، وما نُزِّل يبقى.",
+        "de": "Die Titel werden nacheinander geladen, solange Pluma geöffnet ist. Eine lange Liste braucht Stunden. Du kannst jederzeit anhalten: Was geladen ist, bleibt.",
+        "es": "Las canciones se descargan una tras otra mientras Pluma está abierto. Una lista larga tarda horas. Puedes detenerla cuando quieras: lo descargado se queda.",
+        "it": "I brani vengono scaricati uno dopo l'altro mentre Pluma è aperto. Un elenco lungo richiede ore. Puoi fermarti quando vuoi: ciò che è stato scaricato resta.",
+        "ko": "Pluma가 열려 있는 동안 곡이 하나씩 다운로드됩니다. 목록이 길면 몇 시간이 걸립니다. 언제든지 중지할 수 있으며, 다운로드한 곡은 그대로 남습니다.",
+        "nl": "Nummers worden een voor een gedownload zolang Pluma open is. Een lange lijst duurt uren. Je kunt altijd stoppen: wat gedownload is, blijft staan.",
+        "pt-br": "As faixas são baixadas uma após a outra enquanto o Pluma está aberto. Uma lista longa leva horas. Você pode parar quando quiser: o que já foi baixado fica.",
+        "ru": "Треки скачиваются по одному, пока Pluma открыта. Длинный список займёт часы. Остановить можно в любой момент: скачанное останется.",
+        "uk": "Треки завантажуються по одному, поки Pluma відкрита. Довгий список забере години. Зупинити можна будь-коли: завантажене залишиться."
+      }
+    },
+    {
+      "keys": {
         "android": "PlumaMusicDownloaded",
         "ios": "Pluma.Music.Downloaded",
         "macos": "Pluma.Music.Downloaded",

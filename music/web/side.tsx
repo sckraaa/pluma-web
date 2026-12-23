@@ -11,6 +11,7 @@ import rootScope from '@lib/rootScope';
 import Cover from '@components/plumaMusic/cover';
 import {libraryVersion} from '@components/plumaMusic/library';
 import {createPaged} from '@components/plumaMusic/loading';
+import OwnCover from '@components/plumaMusic/ownCover';
 import {getColorsAt} from '@components/plumaMusic/palette';
 import {showNewPlaylist} from '@components/plumaMusic/playlistPopups';
 import {LoadError, TAB_INDEX} from '@components/plumaMusic/screen';
@@ -127,10 +128,10 @@ export default function Side(props: {onView: (view: View) => void, onSearch: (va
         }}
       >
         <SideRow
-          title={i18n('Pluma.Music.FavoriteTracks')}
-          text={i18n('Pluma.Music.FavoriteTracksAbout')}
+          title={i18n('Pluma.Music.Liked')}
+          text={i18n('Pluma.Music.Tracks')}
           isOn={chosen() === 'tracks'}
-          cover={<FavoriteCover />}
+          cover={<OwnCover name="liked" />}
           onClick={() => chosen() !== 'tracks' && openPage(() => slider.createTab(AppPlumaMusicLibraryTab).open('tracks'))}
         />
         <For each={list.items()}>{(playlist, index) => (
@@ -189,7 +190,3 @@ function SideRow(props: {title: JSX.Element, text: JSX.Element, cover: JSX.Eleme
   );
 }
 
-/** The cover of the saved tracks, which are a playlist of their own */
-export function FavoriteCover(props: {class?: string}) {
-  return <div class={classNames(styles.cover, styles.favoriteCover, props.class)} aria-hidden="true"><IconTsx icon="reactions_filled" class={styles.coverIcon} /></div>;
-}

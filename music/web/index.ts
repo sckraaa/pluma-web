@@ -9,9 +9,10 @@
  * - player.ts over playerCore.ts and queue.ts: the queue that plays in the app's own player;
  * - library.ts: what the user has saved, for the hearts;
  * - shell.ts, places.ts, side.tsx: a wide window, its left column and the place the section was left at;
- * - tabs.ts and the .tsx files: the screens; fullPlayer.tsx, clip.ts: the player opened in full;
+ * - tabs.ts and the .tsx files: the screens; fullPlayer.tsx, clip.tsx: the player opened in full;
  * - media.ts, bubble.tsx, chatQueue.ts, chatPlay.ts: the section's media as messages of a chat;
  * - share.tsx, timecode.tsx, preview.ts, picker.tsx: how they are sent;
+ * - transfer.tsx, signIn.ts, signInReturn.ts: moving a library here from another service;
  * - listening.ts, listeningViews.tsx: what people listen to now;
  * - downloads.ts in the worker, downloaded.ts in a tab: the music kept in this browser.
  */
@@ -22,7 +23,8 @@ import {APP_TABS} from '@lib/appColumns';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {closeOverMusic, forgetPages, reopenPages} from '@components/plumaMusic/shell';
 import type {Playlist} from '@components/plumaMusic/types';
-import {AlbumStub, AppPlumaMusicArtistTab, AppPlumaMusicCollectionTab, AppPlumaMusicTab, ArtistStub} from '@components/plumaMusic/tabs';
+import {AlbumStub, AppPlumaMusicArtistTab, AppPlumaMusicCollectionTab, AppPlumaMusicTab, AppPlumaMusicTransferTab, ArtistStub} from '@components/plumaMusic/tabs';
+import {returned} from '@components/plumaMusic/signInReturn';
 
 export {AppPlumaMusicTab};
 
@@ -60,4 +62,15 @@ export async function openMusicTab(slider: SidebarSlider, page?: MusicPage) {
       await slider.createTab(AppPlumaMusicArtistTab).open(page.item);
       break;
   }
+}
+
+/** Goes on with a sign-in to another service this tab has come from, on the page of transfers */
+export async function openReturned(slider: SidebarSlider, openMusic: () => Promise<void>) {
+  if(!returned) return;
+  const {ticket} = await returned;
+  await openMusic();
+  await slider.createTab(AppPlumaMusicTransferTab).open();
+  if(!ticket) return;
+  const {finishSignIn} = await import('@components/plumaMusic/signIn');
+  await finishSignIn(ticket);
 }

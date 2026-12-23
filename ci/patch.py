@@ -7895,8 +7895,8 @@ def music_schema_lines(text=None):
     out = ([], [])
     methods = False
     for line in (MUSIC_SCHEMA.read_text(encoding="utf-8") if text is None else text).splitlines():
-        if line == "---functions---":
-            methods = True
+        if line in ("---types---", "---functions---"):
+            methods = line == "---functions---"
         elif line and not line.startswith("//"):
             m = MUSIC_LINE.fullmatch(line)
             if not m:
@@ -8096,6 +8096,11 @@ def verify_music_schema(sources):
 #   one opened from anywhere, the same one too, closes the section, and until then no key
 #   and no dragged file reaches it.
 MUSIC_SECTION_EDITS = (
+    # before anything else: the ticket of a sign-in leaves the address at once
+    ("src/index.ts",
+     "import '@helpers/dom/previewRaf';\n",
+     "import '@helpers/dom/previewRaf';\n"
+     "import '@components/plumaMusic/signInReturn'; // pluma\n"),
     ("src/lib/appManagers/createManagers.ts",
      "import AppSavedMusicManager from '@appManagers/appSavedMusicManager';\n",
      "import AppSavedMusicManager from '@appManagers/appSavedMusicManager';\n"
@@ -8152,7 +8157,7 @@ MUSIC_SECTION_EDITS = (
     ("src/components/sidebarLeft/index.ts",
      "import {AppContactsTab} from '@components/solidJsTabs/tabs';\n",
      "import {AppContactsTab} from '@components/solidJsTabs/tabs';\n"
-     "import {AppPlumaMusicTab, isMusicShown, MusicPage, openMusicTab} from '@components/plumaMusic'; // pluma\n"),
+     "import {AppPlumaMusicTab, isMusicShown, MusicPage, openMusicTab, openReturned} from '@components/plumaMusic'; // pluma\n"),
     ("src/components/sidebarLeft/index.ts",
      "        }, 0);\n"
      "      },\n"
@@ -8168,6 +8173,11 @@ MUSIC_SECTION_EDITS = (
      "      onClick: () => this.openMusic(),\n"
      "      verify: async() => isMusicShown(await apiManagerProxy.getAppConfig())\n"
      "    }, btnArchive, {\n"),
+    ("src/components/sidebarLeft/index.ts",
+     "    this.initSidebarResize();\n    appDialogsManager.onSomeDrawerToggle = () => {\n",
+     "    this.initSidebarResize();\n"
+     "    openReturned(this, () => this.openMusic()); // pluma: back from the sign-in to another music service\n"
+     "    appDialogsManager.onSomeDrawerToggle = () => {\n"),
     ("src/components/sidebarLeft/index.ts",
      "  public openArchiveTab() {\n",
      "  // pluma: the Music section; pressed again under its own pages it goes back to its first screen\n"
@@ -8311,7 +8321,7 @@ def verify_music_section(tree, sources):
     expected = {"src/components/sidebarLeft/index.ts", "src/components/sidebarLeft/foldersSidebarContent/index.tsx",
                 f"{MUSIC_DIR}/index.ts",
                 # Pages of the section, from its player and from a message with its media.
-                f"{MUSIC_DIR}/fullPlayer.tsx", f"{MUSIC_DIR}/bubble.tsx"}
+                f"{MUSIC_DIR}/fullPlayer.tsx", f"{MUSIC_DIR}/bubble.tsx", f"{MUSIC_DIR}/toastLink.ts"}
     if opened != expected:
         raise PatchError(f"the Music section is opened from {sorted(opened)}, expected {sorted(expected)}")
 

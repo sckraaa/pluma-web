@@ -10,12 +10,14 @@ import {useAppState} from '@stores/appState';
 import {AlbumCard, ArtistCard, PlaylistCard, Shelf, ShelfTitle} from '@components/plumaMusic/cards';
 import {readHome} from '@components/plumaMusic/homeModel';
 import {createPaged, createLoad, Page} from '@components/plumaMusic/loading';
-import {getColorsAt} from '@components/plumaMusic/palette';
+import {getColorsAt, getColorsOf} from '@components/plumaMusic/palette';
+import player from '@components/plumaMusic/player';
 import {ArtistRow, Artists, EntityRow, TrackHead, TrackRow} from '@components/plumaMusic/rows';
 import {LoadError, Loading, Placeholder, TextButton, TAB_INDEX, useMusicNavigation} from '@components/plumaMusic/screen';
 import {isQueryChosen, isWide, query, Scope, scope, setQuery, setQueryChosen, setScope} from '@components/plumaMusic/shell';
 import {createSearchField} from '@components/plumaMusic/side';
 import type {Album, Artist, MusicFilter, MusicItems, Section, Track} from '@components/plumaMusic/types';
+import {SkeletonRows} from '@components/plumaMusic/skeleton';
 import styles from '@components/plumaMusic/music.module.scss';
 
 const log = logger('PLUMA-MUSIC-SEARCH');
@@ -68,7 +70,7 @@ export default function Search(props: {sections: Section[], scrollElement: HTMLE
   // * another query starts from everything found
   createEffect(on(text, () => setScope('all'), {defer: true}));
 
-  const suggestions = createSuggestions(() => isQueryChosen() ? '' : text());
+  const hints = createHints(() => isQueryChosen() ? '' : text());
 
   return (
     <>
@@ -86,11 +88,7 @@ export default function Search(props: {sections: Section[], scrollElement: HTMLE
           <For each={Object.keys(SCOPES) as Scope[]}>{(name) => <ChipTab value={name}>{i18n(SCOPES[name])}</ChipTab>}</For>
         </ChipTabs>
         <Show when={scope() === 'all'}>
-          <div class={styles.queries}>
-            <For each={suggestions()}>{(suggestion) => (
-              <QueryRow icon="search" text={suggestion} onClick={() => choose(suggestion)} />
-            )}</For>
-          </div>
+          <HintRows hints={hints()} onChoose={choose} onUse={remember} />
         </Show>
         <Show keyed when={text()}>
           {(q) => (
@@ -115,28 +113,59 @@ export default function Search(props: {sections: Section[], scrollElement: HTMLE
   );
 }
 
-function createSuggestions(query: () => string) {
-  const [suggestions, setSuggestions] = createSignal<string[]>([]);
+type Hints = {queries: string[], artists: Artist[], tracks: Track[]};
+const NO_HINTS: Hints = {queries: [], artists: [], tracks: []};
+
+/** What the server knows already of a query, while its results are being looked for */
+function createHints(query: () => string) {
+  const [hints, setHints] = createSignal(NO_HINTS);
   let turn = 0;
   createEffect(on(query, async(q) => {
     const wanted = ++turn;
     if(!q) {
-      setSuggestions([]);
+      setHints(NO_HINTS);
       return;
     }
 
-    try {
-      const found = await rootScope.managers.appPlumaMusicManager.getSuggestions(q);
-      if(wanted !== turn) return;
-      setSuggestions(found.filter((other) => other.toLowerCase() !== q.toLowerCase()).slice(0, SUGGESTIONS));
-    } catch(err) {
-      // * the results below say themselves when the search does not work
-      log.warn('no suggestions', err);
-      if(wanted === turn) setSuggestions([]);
-    }
+    // * the results below say themselves when the search does not work
+    const warn = (err: unknown): undefined => {
+      log.warn('no hints', err);
+    };
+    const manager = rootScope.managers.appPlumaMusicManager;
+    const [queries, items] = await Promise.all([
+      manager.getSuggestions(q).catch(warn),
+      manager.getHints(q).catch(warn)
+    ]);
+    if(wanted !== turn) return;
+    setHints({
+      queries: (queries || []).filter((other) => other.toLowerCase() !== q.toLowerCase()).slice(0, SUGGESTIONS),
+      artists: items?.artists ?? [],
+      tracks: items?.tracks ?? []
+    });
   }));
   onCleanup(() => ++turn);
-  return suggestions;
+  return hints;
+}
+
+function HintRows(props: {hints: Hints, onChoose: (query: string) => void, onUse: () => void}) {
+  return (
+    <div class={styles.queries}>
+      <For each={props.hints.queries}>{(query) => <QueryRow icon="search" text={query} onClick={() => props.onChoose(query)} />}</For>
+      <For each={props.hints.artists}>{(artist) => <ArtistRow artist={artist} onClick={props.onUse} />}</For>
+      <For each={props.hints.tracks}>{(track, index) => (
+        <EntityRow
+          title={track.title}
+          subtitle={<>{i18n('Pluma.Music.Song')}{' · '}<span dir="auto">{track.performer}</span></>}
+          photo={track.cover}
+          colors={getColorsOf(track.album_id ?? track.id)}
+          onClick={() => {
+            props.onUse();
+            player.play(props.hints.tracks, index());
+          }}
+        />
+      )}</For>
+    </div>
+  );
 }
 
 function QueryRow(props: {icon: Icon, text: string, onClick: () => void}) {
@@ -216,7 +245,7 @@ function Found(props: {q: string, onUse: () => void, onScope: (scope: Scope) => 
     <Show
       when={found.data()}
       fallback={
-        <Show when={found.error()} fallback={<Loading />}>
+        <Show when={found.error()} fallback={<SkeletonRows />}>
           <LoadError error={found.error()} onRetry={found.reload} />
         </Show>
       }
@@ -299,7 +328,7 @@ function createFound<T>(props: FoundProps, filter: MusicFilter, pick: (items: Mu
 
   const state = () => (
     <Show when={!found.error()} fallback={<LoadError error={found.error()} onRetry={found.retry} />}>
-      <Show when={found.loaded()} fallback={<Loading />}>
+      <Show when={found.loaded()} fallback={<SkeletonRows />}>
         <Show when={found.hasMore()}><Loading /></Show>
         <Show when={!found.items().length}><NothingFound /></Show>
       </Show>

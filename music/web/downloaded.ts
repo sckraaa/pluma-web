@@ -3,19 +3,29 @@
  * themselves are the worker's (downloads.ts).
  */
 
-import {createRoot, createSignal} from 'solid-js';
+import {createEffect, createRoot, createSignal, on, onCleanup} from 'solid-js';
 import {createStore, reconcile} from 'solid-js/store';
+import confirmationPopup from '@components/confirmationPopup';
 import {toastNew} from '@components/toast';
+import formatBytes from '@helpers/formatBytes';
+import {i18n, LangPackKey} from '@lib/langPack';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import CacheStorageController from '@lib/files/cacheStorage';
 import {logger} from '@lib/logger';
 import rootScope from '@lib/rootScope';
 import type {TrackFile} from '@components/plumaMusic/playerCore';
-import type {DownloadChange, DownloadedPart, DownloadStatus, MusicId, Track} from '@components/plumaMusic/types';
+import type {DownloadChange, DownloadedListState, DownloadedPart, DownloadStatus, MusicId, Track} from '@components/plumaMusic/types';
 
 const log = logger('PLUMA-MUSIC-DOWNLOADS');
 /** The addresses of the files opened last: the one that plays, the next, and those just left */
 const KEPT_URLS = 6;
+/** More tracks than this are gigabytes and hours: it is asked first */
+const ASKED_FROM = 50;
+/** Bytes of a second of a track, on the average of what the server gives (219 kbit/s) */
+const BYTES_PER_SECOND = 219e3 / 8;
+
+/** The tracks the user has saved, as a list to keep */
+export const LIKED_PART: DownloadedPart = {kind: 'liked', item: {id: 'all'}};
 
 const {statuses, setStatuses, version, setVersion} = createRoot(() => {
   const [statuses, setStatuses] = createStore<Record<string, DownloadStatus>>({});
@@ -57,14 +67,54 @@ export function downloadOf(id: MusicId): DownloadStatus | undefined {
 /** Changes with what is kept, and not with every percent */
 export const downloadsVersion = version;
 
-export type ListState = 'none' | 'loading' | 'done';
-
-/** The state of a whole list: kept only when every track of it is */
-export function downloadOfList(tracks: Track[]): ListState {
-  const states = tracks.map(({id}) => downloadOf(id)?.state);
-  if(states.length && states.every((state) => state === 'done')) return 'done';
-  return states.some((state) => state === 'loading' || state === 'waiting') ? 'loading' : 'none';
+/** How far a kept list is, however much of it the screen has; nothing for one that is not kept. Reactive */
+export function createListState(part: () => DownloadedPart) {
+  const [state, setState] = createSignal<DownloadedListState>();
+  let turn = 0;
+  createEffect(on([version, () => part().kind, () => part().item.id], async() => {
+    const wanted = ++turn;
+    try {
+      const state = await rootScope.managers.appPlumaMusicManager.getDownloadedListState(part());
+      if(wanted === turn) setState(state);
+    } catch(err) {
+      log.error('the state of a list did not load', err);
+    }
+  }));
+  onCleanup(() => ++turn);
+  return state;
 }
+
+/** How many tracks and how much of them, under the question of a list */
+function describe(count: number, size: number, isAbout?: boolean, text?: LangPackKey) {
+  const description = document.createElement('div');
+  description.append(i18n('Pluma.Music.Tracks'), ': ' + count + (isAbout ? ' · ≈ ' : ' · '), formatBytes(size, 1));
+  if(text) description.append(document.createElement('br'), i18n(text));
+  return description;
+}
+
+/** Whether to keep tracks: of a long list how much there is of it is said before */
+export async function confirmDownload(tracks: Track[]) {
+  const wanted = tracks.filter(({id}) => downloadOf(id)?.state !== 'done');
+  if(wanted.length <= ASKED_FROM) return true;
+  const size = wanted.reduce((sum, {duration}) => sum + duration, 0) * BYTES_PER_SECOND;
+  return ask({
+    titleLangKey: 'Pluma.Music.DownloadAll',
+    description: describe(wanted.length, size, true, 'Pluma.Music.DownloadAllText'),
+    button: {langKey: 'Pluma.Music.Download'}
+  });
+}
+
+/** Whether to take a list off this browser; a short one comes back soon, and goes with no question */
+export async function confirmRemoval({done, size}: DownloadedListState) {
+  if(done <= ASKED_FROM) return true;
+  return ask({
+    titleLangKey: 'Pluma.Music.RemoveDownload',
+    description: describe(done, size),
+    button: {langKey: 'Delete', isDanger: true}
+  });
+}
+
+const ask = (options: Parameters<typeof confirmationPopup>[0]) => confirmationPopup(options).then(() => true, () => false);
 
 export async function startDownload(tracks: Track[], list?: DownloadedPart) {
   // * asked once, on the first download; refused, the files are kept all the same, until the browser wants the room
@@ -82,6 +132,16 @@ export async function removeDownloads(ids: MusicId[]) {
     await rootScope.managers.appPlumaMusicManager.removeDownloads(ids);
   } catch(err) {
     log.error('the downloads were not removed', err);
+    toastNew({langPackKey: 'Pluma.Music.ActionFailed'});
+  }
+}
+
+/** What is here stays, and the rest is not waited for */
+export async function stopDownloadedList(list: DownloadedPart) {
+  try {
+    await rootScope.managers.appPlumaMusicManager.stopDownloadedList(list);
+  } catch(err) {
+    log.error('the list was not stopped', err);
     toastNew({langPackKey: 'Pluma.Music.ActionFailed'});
   }
 }
