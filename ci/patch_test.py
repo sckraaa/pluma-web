@@ -1231,7 +1231,7 @@ class UpstreamTest(unittest.TestCase):
                       "value: {_: 'jsonNumber', value: 1}}, ...getMusicInitParams()]},\n", networker)
         self.assertIn("import {getMusicInitParams} from '@components/plumaMusic/schema'; // pluma\n", networker)
         # The build declares the section, and a state of an older build is told from this one's by 0.
-        self.assertEqual(patch.music_capability(tree.read(patch.MUSIC_SCHEMA_TS)), 1)
+        self.assertEqual(patch.music_capability(tree.read(patch.MUSIC_SCHEMA_TS)), 4)
         self.assertIn("  plumaMusicSchema: 0, // pluma", tree.read(patch.STATE_TS))
         state = tree.read(patch.LOAD_STATE)
         step = state[state.index("  VERSION: (writer: ReturnType<typeof StateWriter>) => {\n"):]
