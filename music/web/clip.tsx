@@ -82,10 +82,11 @@ export function createClip() {
   };
 
   createEffect(on(() => player.current?.id, close, {defer: true}));
-  // * played from anywhere else: the bar over a chat, the keys of the keyboard
-  createEffect(() => {
-    if(shown() && player.state.status === 'playing') close();
-  });
+  // * played from anywhere else: the bar over a chat, the keys of the keyboard. Only the start of it counts:
+  // * the song is paused for the clip a moment before the player says so
+  createEffect(on(() => player.state.status, (status) => {
+    if(shown() && status === 'playing') close();
+  }, {defer: true}));
   onCleanup(() => shown() ? leave() : close());
 
   const View = () => (
