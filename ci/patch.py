@@ -1967,6 +1967,7 @@ def patch(tree, c):
     # Premium stickers for every user.
     premium_stickers(tree)
     premium_for_everyone(tree)
+    round_video_length(tree)
     business(tree)
     no_ai_editor(tree)
     service_account(tree)
@@ -2119,6 +2120,7 @@ def verify(tree, c):
 
     verify_premium_stickers(tree, sources)
     verify_premium_for_everyone(tree)
+    verify_round_video_length(tree)
     verify_business(sources)
     verify_no_ai_editor(sources)
     verify_service_account(sources)
@@ -2302,6 +2304,42 @@ def verify_help_section(sources):
             raise PatchError(f"{SETTINGS_SEARCH_OPENERS}: the search still lists {key!r}, which Settings hides")
     if "!SALE_ENTRIES.has(entry.id)" not in sources[SETTINGS_SEARCH_REGISTRY]:
         raise PatchError(f"{SETTINGS_SEARCH_REGISTRY}: the search does not drop the rows of the sale")
+
+
+# --- round videos longer than a minute ----------------------------------------
+# Owner, 2026-12-26 (task 169): a round video is not cut at 60 seconds. It is
+# recorded up to 100 minutes, as a voice message of Telegram Desktop
+# (history_view_voice_record_bar.cpp, kAudioVoiceMaxLength); the ring fills
+# once a minute.
+CHAT_RECORDING = "src/components/chat/recording/chatRecording.ts"
+ROUND_VIDEO_LENGTH_EDITS = (
+    (CHAT_RECORDING,
+     "// Max duration of a round video note. Matches the cap official clients enforce\n"
+     "// (`60s`); the recorder stops automatically when the progress ring fills.\n"
+     "const VIDEO_RECORD_MAX_MS = 60_000;\n",
+     "// pluma: no limit of a minute, only the voice messages' of Desktop; the ring\n"
+     "// fills once a minute.\n"
+     "const VIDEO_RECORD_MAX_MS = 6_000_000;\n"
+     "const VIDEO_RECORD_RING_MS = 60_000;\n"),
+    (CHAT_RECORDING,
+     "      this.videoRecordingPanel?.setProgress(this.recordAccumulatedMs / VIDEO_RECORD_MAX_MS);\n",
+     "      this.videoRecordingPanel?.setProgress(this.recordAccumulatedMs % VIDEO_RECORD_RING_MS / VIDEO_RECORD_RING_MS);\n"),
+    (CHAT_RECORDING,
+     "      this.videoRecordingPanel?.setProgress(elapsed / VIDEO_RECORD_MAX_MS);\n",
+     "      this.videoRecordingPanel?.setProgress(elapsed % VIDEO_RECORD_RING_MS / VIDEO_RECORD_RING_MS);\n"),
+)
+
+
+def round_video_length(tree):
+    for rel, old, new in ROUND_VIDEO_LENGTH_EDITS:
+        tree.replace(rel, old, new)
+
+
+def verify_round_video_length(tree):
+    for rel, old, new in ROUND_VIDEO_LENGTH_EDITS:
+        text = tree.read(rel)
+        if text.count(new) != 1 or old in text:
+            raise PatchError(f"{rel}: a round video still ends at a minute")
 
 
 def premium_for_everyone(tree):
