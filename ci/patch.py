@@ -2306,40 +2306,206 @@ def verify_help_section(sources):
         raise PatchError(f"{SETTINGS_SEARCH_REGISTRY}: the search does not drop the rows of the sale")
 
 
-# --- round videos longer than a minute ----------------------------------------
+# --- round videos: no limit of a minute, the living contour --------------------
 # Owner, 2026-12-26 (task 169): a round video is not cut at 60 seconds. It is
 # recorded up to 100 minutes, as a voice message of Telegram Desktop
-# (history_view_voice_record_bar.cpp, kAudioVoiceMaxLength); the ring fills
-# once a minute.
+# (history_view_voice_record_bar.cpp, kAudioVoiceMaxLength).
+# Owner, 2026-12-27 (task 170): the ring that counted the minute is a living
+# contour: two soft waves around the circle grow with the voice, a thin ring
+# stays; on a pause the waves lie down. One formula in the five clients, in
+# units of 1/166 of the circle's radius. The ring of progress is left for
+# playing the recording back.
 CHAT_RECORDING = "src/components/chat/recording/chatRecording.ts"
+RECORDING_PANEL = "src/components/chat/recording/videoRecordingPanel.tsx"
+RECORDING_STYLE = "src/scss/partials/_videoRecordingPanel.scss"
+RECORDING_CONTOUR = "src/components/chat/recording/recordingContour.ts"
+RECORDING_CONTOUR_SOURCE = """// pluma: the living contour of a round video being recorded: two soft waves
+// around the circle grow with the voice, a thin ring stays; on a pause the
+// waves lie down. The formula is one in the five Pluma clients, in units of
+// 1/166 of the circle's radius.
+
+import themeController from '@helpers/themeController';
+
+const POINTS = 120;
+const COLORS = {
+  day: {waves: 'rgb(91, 122, 94)', ring: 'rgb(111, 143, 114)'},
+  night: {waves: 'rgb(157, 187, 159)', ring: 'rgb(178, 206, 180)'}
+};
+/** How much larger than the circle the canvas is, for the waves to fit. */
+export const CONTOUR_SCALE = 1.2;
+
+export default class RecordingContour {
+  private context: CanvasRenderingContext2D;
+  private target = 0;
+  private level = 0;
+  private live = 0;
+  private time = 0;
+  private last = 0;
+  private recording = false;
+  private frame: number;
+  private colors = COLORS.day;
+
+  constructor(private canvas: HTMLCanvasElement) {
+    this.context = canvas.getContext('2d');
+  }
+
+  public setRecording(recording: boolean) {
+    this.recording = recording;
+    if(!recording) this.target = 0;
+    this.colors = themeController.isNight() ? COLORS.night : COLORS.day;
+    this.start();
+  }
+
+  /** @param peak the loudest sample of the last piece of sound, 0..1 */
+  public setPeak(peak: number) {
+    const decibels = 20 * Math.log10(Math.max(1e-5, peak));
+    this.target = this.recording ? Math.max(0, Math.min(1, (decibels + 35) / 33)) : 0;
+  }
+
+  public reset() {
+    if(this.frame) cancelAnimationFrame(this.frame);
+    this.frame = undefined;
+    this.recording = false;
+    this.target = this.level = this.live = this.last = 0;
+  }
+
+  private start() {
+    if(!this.frame) this.frame = requestAnimationFrame(this.draw);
+  }
+
+  private wave(radius: number, amplitude: number, phase: number, alpha: number) {
+    const {context} = this;
+    context.beginPath();
+    for(let i = 0; i < POINTS; ++i) {
+      const angle = i / POINTS * Math.PI * 2;
+      const wave = Math.sin(angle * 3 + phase) +
+        0.7 * Math.sin(angle * 5 - phase * 1.3) +
+        0.5 * Math.sin(angle * 2 + phase * 0.7);
+      const r = radius + amplitude * (1 + wave * 0.42);
+      context.lineTo(Math.cos(angle) * r, Math.sin(angle) * r);
+    }
+    context.closePath();
+    context.globalAlpha = alpha;
+    context.fillStyle = this.colors.waves;
+    context.fill();
+  }
+
+  private draw = (now: number) => {
+    this.frame = undefined;
+    const {canvas, context, target} = this;
+    const dt = this.last ? Math.min(0.05, (now - this.last) / 1000) : 0;
+    this.last = now;
+    this.level += (target - this.level) * Math.min(1, dt * (target > this.level ? 14 : 5));
+    this.live += ((this.recording ? 1 : 0) - this.live) * Math.min(1, dt * 6);
+    this.time += dt * this.live;
+
+    const size = Math.round(canvas.clientWidth * window.devicePixelRatio);
+    if(canvas.width !== size) canvas.width = canvas.height = size;
+    const radius = size / CONTOUR_SCALE / 2;
+    const unit = radius / 166;
+    const loud = Math.sqrt(this.level);
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.clearRect(0, 0, size, size);
+    context.translate(size / 2, size / 2);
+    this.wave(radius + unit, (4.5 + 9 * loud) * this.live * unit, this.time * 1.1, 0.3);
+    this.wave(radius + unit, (2.8 + 5.2 * loud) * this.live * unit, 2 - this.time * 1.5, 0.45);
+    context.beginPath();
+    context.arc(0, 0, radius + unit, 0, Math.PI * 2);
+    context.globalAlpha = 0.45 + 0.55 * this.live;
+    context.strokeStyle = this.colors.ring;
+    context.lineWidth = 3 * unit;
+    context.stroke();
+
+    if(this.recording || this.live > 0.01) this.start();
+    else this.last = 0;
+  };
+}
+"""
 ROUND_VIDEO_LENGTH_EDITS = (
     (CHAT_RECORDING,
      "// Max duration of a round video note. Matches the cap official clients enforce\n"
      "// (`60s`); the recorder stops automatically when the progress ring fills.\n"
      "const VIDEO_RECORD_MAX_MS = 60_000;\n",
-     "// pluma: no limit of a minute, only the voice messages' of Desktop; the ring\n"
-     "// fills once a minute.\n"
-     "const VIDEO_RECORD_MAX_MS = 6_000_000;\n"
-     "const VIDEO_RECORD_RING_MS = 60_000;\n"),
+     "// pluma: no limit of a minute, only the voice messages' of Desktop.\n"
+     "const VIDEO_RECORD_MAX_MS = 6_000_000;\n"),
     (CHAT_RECORDING,
-     "      this.videoRecordingPanel?.setProgress(this.recordAccumulatedMs / VIDEO_RECORD_MAX_MS);\n",
-     "      this.videoRecordingPanel?.setProgress(this.recordAccumulatedMs % VIDEO_RECORD_RING_MS / VIDEO_RECORD_RING_MS);\n"),
-    (CHAT_RECORDING,
-     "      this.videoRecordingPanel?.setProgress(elapsed / VIDEO_RECORD_MAX_MS);\n",
-     "      this.videoRecordingPanel?.setProgress(elapsed % VIDEO_RECORD_RING_MS / VIDEO_RECORD_RING_MS);\n"),
+     "        if(this.recordingType === 'video') this.voiceRecordingPanel?.pushPeak(peak);\n",
+     "        if(this.recordingType === 'video') {\n"
+     "          this.voiceRecordingPanel?.pushPeak(peak);\n"
+     "          this.videoRecordingPanel?.setPeak(peak); // pluma: the living contour\n"
+     "        }\n"),
+    (RECORDING_PANEL,
+     "import ProgressRing from '@components/progressRing';\n",
+     "import ProgressRing from '@components/progressRing';\n"
+     "import RecordingContour, {CONTOUR_SCALE} from '@components/chat/recording/recordingContour';\n"),
+    (RECORDING_PANEL,
+     "  ref: (video: HTMLVideoElement) => void,\n",
+     "  ref: (video: HTMLVideoElement) => void,\n"
+     "  contourRef: (canvas: HTMLCanvasElement) => void, // pluma\n"),
+    (RECORDING_PANEL,
+     "      <div\n        class=\"video-recording-circle\"\n",
+     "      <canvas\n"
+     "        ref={props.contourRef}\n"
+     "        class=\"video-recording-contour\"\n"
+     "        style={{width: `calc(min(${STAGE_SIZE}px, 90vw, 70vh) * ${CONTOUR_SCALE})`}}\n"
+     "      />\n"
+     "      <div\n        class=\"video-recording-circle\"\n"),
+    (RECORDING_PANEL,
+     "    let previewVideo: HTMLVideoElement;\n",
+     "    let previewVideo: HTMLVideoElement;\n    let contour: RecordingContour; // pluma\n"),
+    (RECORDING_PANEL,
+     "      ref: (video) => previewVideo = video,\n",
+     "      ref: (video) => previewVideo = video,\n"
+     "      contourRef: (canvas) => contour = new RecordingContour(canvas),\n"),
+    (RECORDING_PANEL,
+     "      setModeSignal(m);\n",
+     "      setModeSignal(m);\n      contour.setRecording(m === 'recording');\n"),
+    (RECORDING_PANEL,
+     "      setModeSignal(undefined);\n",
+     "      setModeSignal(undefined);\n      contour.setRecording(false);\n"),
+    (RECORDING_PANEL,
+     "      setProgress: (value: number) => setProgressSignal(value),\n",
+     "      setProgress: (value: number) => setProgressSignal(value),\n"
+     "      setPeak: (peak: number) => contour.setPeak(peak),\n"),
+    (RECORDING_PANEL,
+     "        releasePreview();\n        element.remove();\n",
+     "        contour.reset();\n        releasePreview();\n        element.remove();\n"),
+    (RECORDING_PANEL,
+     "  setProgress(progress: number): void;\n",
+     "  setProgress(progress: number): void;\n"
+     "  /** the loudest sample of the last piece of sound, 0..1 (pluma) */\n"
+     "  setPeak(peak: number): void;\n"),
+    (RECORDING_STYLE,
+     ".video-recording-circle {\n",
+     "// pluma: the living contour, under the circle.\n"
+     ".video-recording-contour {\n"
+     "  position: absolute;\n"
+     "  aspect-ratio: 1;\n"
+     "  pointer-events: none;\n"
+     "}\n\n"
+     "// The ring of progress is for playing the recording back.\n"
+     ".video-recording-stage:not(.video-recording-stage--playing) .video-recording-progress-ring {\n"
+     "  display: none;\n"
+     "}\n\n"
+     ".video-recording-circle {\n"),
 )
 
 
 def round_video_length(tree):
+    if (tree.root / RECORDING_CONTOUR).exists():
+        raise PatchError(f"{RECORDING_CONTOUR}: upstream has one of its own")
+    tree.write(RECORDING_CONTOUR, RECORDING_CONTOUR_SOURCE)
     for rel, old, new in ROUND_VIDEO_LENGTH_EDITS:
         tree.replace(rel, old, new)
 
 
 def verify_round_video_length(tree):
+    if tree.read(RECORDING_CONTOUR) != RECORDING_CONTOUR_SOURCE:
+        raise PatchError(f"{RECORDING_CONTOUR}: not the living contour")
     for rel, old, new in ROUND_VIDEO_LENGTH_EDITS:
         text = tree.read(rel)
-        if text.count(new) != 1 or old in text:
-            raise PatchError(f"{rel}: a round video still ends at a minute")
+        if text.count(new) != 1 or old in text.replace(new, ""):
+            raise PatchError(f"{rel}: a round video still ends at a minute, or has no contour")
 
 
 def premium_for_everyone(tree):
