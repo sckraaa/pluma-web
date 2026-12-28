@@ -2504,7 +2504,7 @@ def verify_round_video_length(tree):
         raise PatchError(f"{RECORDING_CONTOUR}: not the living contour")
     for rel, old, new in ROUND_VIDEO_LENGTH_EDITS:
         text = tree.read(rel)
-        if text.count(new) != 1 or old in text:
+        if text.count(new) != 1 or old in text.replace(new, ""):
             raise PatchError(f"{rel}: a round video still ends at a minute, or has no contour")
 
 
